@@ -106,27 +106,38 @@ def resolve_symbol(raw_symbol: str) -> str | None:
     return None
 
 
+def to_iso_utc(epoch_sec: int | float) -> str:
+    return datetime.fromtimestamp(float(epoch_sec), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def serialize_tick(symbol: str, tick: Any) -> dict[str, Any]:
+    t_sec = (int(tick.time_msc) / 1000.0) if getattr(tick, "time_msc", 0) else float(tick.time)
     return {
         "symbol": symbol,
         "bid": float(tick.bid),
         "ask": float(tick.ask),
         "last": float(tick.last or tick.bid),
-        "time": int(tick.time_msc) if getattr(tick, "time_msc", 0) else int(tick.time) * 1000,
+        "time": to_iso_utc(t_sec),
+        "time_msc": int(t_sec * 1000),
     }
 
 
 def serialize_rates(rates: Any) -> list[dict[str, Any]]:
     candles: list[dict[str, Any]] = []
     for row in rates:
+        spread = int(row["spread"]) if "spread" in row.dtype.names else 0
+        vol = int(row["tick_volume"])
         candles.append(
             {
-                "time": int(row["time"]) * 1000,
+                "time": to_iso_utc(int(row["time"])),
+                "time_msc": int(row["time"]) * 1000,
                 "open": float(row["open"]),
                 "high": float(row["high"]),
                 "low": float(row["low"]),
                 "close": float(row["close"]),
-                "volume": int(row["tick_volume"]),
+                "volume": vol,
+                "tick_volume": vol,
+                "spread_points": spread,
             }
         )
     return candles
@@ -287,6 +298,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     return
 
                 candles = serialize_rates(rates)
+                term = mt5.terminal_info()
+                maxbars = int(term.maxbars) if (term and hasattr(term, "maxbars")) else 100000
                 tick = mt5.symbol_info_tick(resolved) if offset == 0 else None
                 price = float(tick.bid) if tick else candles[-1]["close"]
                 self._send_json(
@@ -295,6 +308,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         "ok": True,
                         "provider": "mt5",
                         "source": "MT5",
+                        "mode": "recent",
                         "symbol": raw_sym.upper(),
                         "mt5Symbol": resolved,
                         "timeframe": tf_key,
@@ -302,6 +316,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         "hasMore": len(candles) >= count,
                         "price": price,
                         "count": len(candles),
+                        "earliest_time": candles[0]["time"] if candles else None,
+                        "latest_time": candles[-1]["time"] if candles else None,
+                        "chunks_fetched": 1,
+                        "maxbars_setting": maxbars,
+                        "capped_by_maxbars": len(candles) >= maxbars,
                         "candles": candles,
                     },
                 )
@@ -313,21 +332,27 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 tf = TIMEFRAME_MAP.get(tf_key) or mt5.TIMEFRAME_M15
                 resolved = resolve_symbol(raw_sym)
                 if not resolved:
-                    self._send_json(404, {"error": f"Symbol not found in MT5: {raw_sym}"})
+                    self._send_json(404, {"ok": False, "error": f"Symbol not found in MT5: {raw_sym}"})
                     return
+                term = mt5.terminal_info()
+                maxbars = int(term.maxbars) if (term and hasattr(term, "maxbars")) else 100000
                 rates = mt5.copy_rates_from_pos(resolved, tf, 0, 50000)
                 depth = len(rates) if rates is not None else 0
-                oldest_ms = int(rates[0]["time"]) * 1000 if depth > 0 else None
-                newest_ms = int(rates[-1]["time"]) * 1000 if depth > 0 else None
+                oldest_iso = to_iso_utc(int(rates[0]["time"])) if depth > 0 else None
+                newest_iso = to_iso_utc(int(rates[-1]["time"])) if depth > 0 else None
                 self._send_json(
                     200,
                     {
+                        "ok": True,
                         "provider": "mt5",
                         "symbol": resolved,
                         "timeframe": tf_key,
                         "availableBars": depth,
-                        "oldestTime": oldest_ms,
-                        "newestTime": newest_ms,
+                        "maxbars_setting": maxbars,
+                        "earliest_time": oldest_iso,
+                        "latest_time": newest_iso,
+                        "oldestTime": int(rates[0]["time"]) * 1000 if depth > 0 else None,
+                        "newestTime": int(rates[-1]["time"]) * 1000 if depth > 0 else None,
                     },
                 )
                 return
