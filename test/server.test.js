@@ -8,6 +8,8 @@ import { formatToBst, parseRssItems } from '../server/routes/calendar.js';
 import { mapToYahooSymbol, normalizeYahooCandles } from '../server/routes/market.js';
 import { extractMt5Subpath } from '../server/routes/mt5Proxy.js';
 import { createRateLimiter, isOriginAllowed } from '../server/utils/http.js';
+import { DRAWING_CATEGORIES, DRAWING_TOOLS, GLOBAL_TIMEZONES } from '../public/js/drawing-catalog.js';
+import { calcDoubleEMA, calcSessions } from '../public/js/indicators.js';
 
 test('config/markets.json contains 53 symbol mappings', () => {
   const markets = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'config', 'markets.json'), 'utf8'));
@@ -35,10 +37,32 @@ test('getPublicRuntimeConfig never exposes server-side secrets', () => {
   assert.equal(publicCfg.calendar.fmpConfigured, true);
 });
 
+test('drawing catalog contains all 94 tools across 8 categories and 35 timezones', () => {
+  assert.equal(DRAWING_CATEGORIES.length, 8);
+  assert.equal(DRAWING_TOOLS.length, 94);
+  assert.equal(GLOBAL_TIMEZONES.length, 35);
+});
+
+test('dema915 and sessions indicators calculate accurately', () => {
+  const sample = Array.from({ length: 30 }, (_, i) => ({
+    time: Date.UTC(2026, 11, 26, i % 24, 0, 0),
+    open: 1.0 + i * 0.001,
+    high: 1.002 + i * 0.001,
+    low: 0.999 + i * 0.001,
+    close: 1.001 + i * 0.001,
+    volume: 100,
+  }));
+  const dema = calcDoubleEMA(sample, { fastLength: 9, slowLength: 15 });
+  assert.ok(dema.fast[29] > dema.slow[29]);
+  const boxes = calcSessions(sample);
+  assert.ok(boxes.length >= 3);
+});
+
 test('extractMt5Subpath allows read-only allowlisted paths and blocks traversal', () => {
   assert.equal(extractMt5Subpath('/api/mt5'), 'health');
   assert.equal(extractMt5Subpath('/api/mt5/quote'), 'quote');
   assert.equal(extractMt5Subpath('/api/mt5/candles'), 'candles');
+  assert.equal(extractMt5Subpath('/api/mt5/history-depth'), 'history-depth');
   assert.equal(extractMt5Subpath('/api/mt5/order'), null);
   assert.equal(extractMt5Subpath('/api/mt5/../etc/passwd'), null);
 });

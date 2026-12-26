@@ -13,6 +13,7 @@ const ALLOWED_PATH_PREFIXES = new Set([
   'candles',
   'rate',
   'rates',
+  'history-depth',
 ]);
 
 /**

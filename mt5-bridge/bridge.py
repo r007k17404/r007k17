@@ -231,11 +231,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
             if path in ("/candles", "/rates"):
                 raw_sym = (qs.get("symbol") or [""])[0]
                 tf_key = (qs.get("timeframe") or ["M15"])[0].upper()
-                count_raw = (qs.get("count") or qs.get("limit") or ["180"])[0]
+                count_raw = (qs.get("count") or qs.get("limit") or ["5000"])[0]
+                offset_raw = (qs.get("offset") or ["0"])[0]
                 try:
                     count = max(10, min(5000, int(count_raw)))
                 except ValueError:
-                    count = 180
+                    count = 5000
+                try:
+                    offset = max(0, min(50000, int(offset_raw)))
+                except ValueError:
+                    offset = 0
 
                 tf = TIMEFRAME_MAP.get(tf_key)
                 if tf is None:
@@ -247,13 +252,26 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     self._send_json(404, {"error": f"Symbol not found in MT5: {raw_sym}"})
                     return
 
-                rates = mt5.copy_rates_from_pos(resolved, tf, 0, count)
+                rates = mt5.copy_rates_from_pos(resolved, tf, offset, count)
                 if rates is None or len(rates) == 0:
-                    self._send_json(503, {"error": f"No rates returned for {resolved} ({tf_key})"})
+                    self._send_json(
+                        200 if offset > 0 else 503,
+                        {
+                            "provider": "mt5",
+                            "source": "MT5",
+                            "symbol": raw_sym.upper(),
+                            "mt5Symbol": resolved,
+                            "timeframe": tf_key,
+                            "offset": offset,
+                            "hasMore": False,
+                            "count": 0,
+                            "candles": [],
+                        },
+                    )
                     return
 
                 candles = serialize_rates(rates)
-                tick = mt5.symbol_info_tick(resolved)
+                tick = mt5.symbol_info_tick(resolved) if offset == 0 else None
                 price = float(tick.bid) if tick else candles[-1]["close"]
                 self._send_json(
                     200,
@@ -263,9 +281,36 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         "symbol": raw_sym.upper(),
                         "mt5Symbol": resolved,
                         "timeframe": tf_key,
+                        "offset": offset,
+                        "hasMore": len(candles) >= count,
                         "price": price,
                         "count": len(candles),
                         "candles": candles,
+                    },
+                )
+                return
+
+            if path == "/history-depth":
+                raw_sym = (qs.get("symbol") or ["EURUSD"])[0]
+                tf_key = (qs.get("timeframe") or ["M15"])[0].upper()
+                tf = TIMEFRAME_MAP.get(tf_key) or mt5.TIMEFRAME_M15
+                resolved = resolve_symbol(raw_sym)
+                if not resolved:
+                    self._send_json(404, {"error": f"Symbol not found in MT5: {raw_sym}"})
+                    return
+                rates = mt5.copy_rates_from_pos(resolved, tf, 0, 50000)
+                depth = len(rates) if rates is not None else 0
+                oldest_ms = int(rates[0]["time"]) * 1000 if depth > 0 else None
+                newest_ms = int(rates[-1]["time"]) * 1000 if depth > 0 else None
+                self._send_json(
+                    200,
+                    {
+                        "provider": "mt5",
+                        "symbol": resolved,
+                        "timeframe": tf_key,
+                        "availableBars": depth,
+                        "oldestTime": oldest_ms,
+                        "newestTime": newest_ms,
                     },
                 )
                 return
