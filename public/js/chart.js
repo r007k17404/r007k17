@@ -1,25 +1,58 @@
-/**
- * Lightweight zero-dependency HiDPI Canvas candlestick chart
- * with crosshair, trendline / hline / Fibonacci drawing tools,
- * and BST (UTC+6) time axis labels.
- */
+import {
+  calcBollinger,
+  calcEMA,
+  calcMACD,
+  calcRSI,
+  calcSMA,
+  calcVWAP,
+} from './indicators.js';
 
-const COLORS = Object.freeze({
-  bg: '#050507',
-  grid: 'rgba(255, 255, 255, 0.05)',
-  axisText: '#6f788c',
-  bull: '#22c55e',
-  bear: '#ef4444',
-  crosshair: 'rgba(165, 174, 192, 0.45)',
-  priceTagBg: '#1f2431',
-  priceTagText: '#f2f4f8',
-  drawing: '#3b82f6',
-  fib: '#f59e0b',
+const THEMES = Object.freeze({
+  dark: {
+    bg: '#0c0e12',
+    grid: 'rgba(255, 255, 255, 0.045)',
+    paneDivider: '#2a2e39',
+    axisText: '#787b86',
+    bull: '#089981',
+    bear: '#f23645',
+    bullAlpha: 'rgba(8, 153, 129, 0.28)',
+    bearAlpha: 'rgba(242, 54, 69, 0.28)',
+    line: '#2962ff',
+    areaTop: 'rgba(41, 98, 255, 0.26)',
+    areaBot: 'rgba(41, 98, 255, 0.01)',
+    crosshair: 'rgba(149, 152, 161, 0.45)',
+    tagBg: '#2a2e39',
+    tagText: '#f0f3fa',
+    drawing: '#2962ff',
+    fib: '#f59e0b',
+    rectFill: 'rgba(41, 98, 255, 0.14)',
+    measureFill: 'rgba(8, 153, 129, 0.15)',
+  },
+  light: {
+    bg: '#ffffff',
+    grid: 'rgba(19, 23, 34, 0.06)',
+    paneDivider: '#e0e3eb',
+    axisText: '#6a6d78',
+    bull: '#089981',
+    bear: '#f23645',
+    bullAlpha: 'rgba(8, 153, 129, 0.24)',
+    bearAlpha: 'rgba(242, 54, 69, 0.24)',
+    line: '#2962ff',
+    areaTop: 'rgba(41, 98, 255, 0.22)',
+    areaBot: 'rgba(41, 98, 255, 0.01)',
+    crosshair: 'rgba(19, 23, 34, 0.35)',
+    tagBg: '#131722',
+    tagText: '#ffffff',
+    drawing: '#2962ff',
+    fib: '#d97706',
+    rectFill: 'rgba(41, 98, 255, 0.12)',
+    measureFill: 'rgba(8, 153, 129, 0.12)',
+  },
 });
 
 const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 
-export function generatePreviewCandles(symbolId = 'EURUSD', count = 120, digits = 5) {
+export function generatePreviewCandles(symbolId = 'EURUSD', count = 180, digits = 5) {
   let seed = 0;
   for (let i = 0; i < symbolId.length; i += 1) {
     seed = (seed * 31 + symbolId.charCodeAt(i)) >>> 0;
@@ -29,10 +62,10 @@ export function generatePreviewCandles(symbolId = 'EURUSD', count = 120, digits 
     return seed / 0xffffffff;
   };
 
-  let base = 1.085;
+  let base = 1.072;
   if (symbolId.includes('JPY')) base = 156.4;
-  else if (symbolId.startsWith('XAU')) base = 2645;
-  else if (symbolId.startsWith('XAG')) base = 30.2;
+  else if (symbolId.startsWith('XAU')) base = 3636;
+  else if (symbolId.startsWith('XAG')) base = 38.2;
   else if (symbolId.startsWith('BTC')) base = 94200;
   else if (symbolId.startsWith('ETH')) base = 3420;
   else if (symbolId.includes('OIL')) base = 70.5;
@@ -40,7 +73,7 @@ export function generatePreviewCandles(symbolId = 'EURUSD', count = 120, digits 
   else if (symbolId === 'US100') base = 21500;
   else if (symbolId === 'US500') base = 6020;
 
-  const vol = base * (digits >= 4 ? 0.0012 : 0.003);
+  const vol = base * (digits >= 4 ? 0.0012 : 0.0028);
   const candles = [];
   const stepMs = 15 * 60_000;
   const start = Date.now() - count * stepMs;
@@ -50,14 +83,15 @@ export function generatePreviewCandles(symbolId = 'EURUSD', count = 120, digits 
     const open = price;
     const change = (rand() - 0.49) * vol;
     const close = open + change;
-    const high = Math.max(open, close) + rand() * vol * 0.6;
-    const low = Math.min(open, close) - rand() * vol * 0.6;
+    const high = Math.max(open, close) + rand() * vol * 0.55;
+    const low = Math.min(open, close) - rand() * vol * 0.55;
     candles.push({
       time: start + i * stepMs,
       open: Number(open.toFixed(digits)),
       high: Number(high.toFixed(digits)),
       low: Number(low.toFixed(digits)),
       close: Number(close.toFixed(digits)),
+      volume: Math.floor(80 + rand() * 520),
     });
     price = close;
   }
@@ -70,44 +104,63 @@ export class CandleChart {
     this.ctx = canvas.getContext('2d');
     this.digits = options.digits ?? 5;
     this.timezone = options.timezone || 'Asia/Dhaka';
+    this.themeName = options.theme || 'dark';
+    this.chartType = options.chartType || 'candles';
+    this.logScale = Boolean(options.logScale);
+    this.activeIndicators = new Set(options.activeIndicators || ['ema21', 'volume']);
     this.onDrawingsChange = options.onDrawingsChange || (() => {});
+    this.onHoverCandle = options.onHoverCandle || (() => {});
 
     this.candles = [];
     this.drawings = [];
     this.tool = 'select';
     this.draft = null;
     this.hover = null;
-    this.bounds = { min: 0, max: 1, padTop: 20, padBottom: 28, padRight: 72, padLeft: 8 };
+    this.livePrice = null;
+
+    // Viewport state (supports smooth zoom & drag-pan)
+    this.viewCount = 120;
+    this.viewEndOffset = 0; // bars from right edge
+    this.isPanning = false;
+    this.panStartX = 0;
+    this.panStartOffset = 0;
+
+    this.padTop = 18;
+    this.padBottom = 26;
+    this.padRight = 76;
+    this.padLeft = 8;
 
     this._bindEvents();
     this.resize();
+  }
+
+  _palette() {
+    return THEMES[this.themeName] || THEMES.dark;
   }
 
   _bindEvents() {
     this._ro = new ResizeObserver(() => this.resize());
     if (this.canvas.parentElement) this._ro.observe(this.canvas.parentElement);
 
-    this.canvas.addEventListener('pointermove', (e) => {
-      const pt = this._getLocalPoint(e);
-      this.hover = pt;
-      if (this.draft) {
-        this.draft.p2 = this._pointToData(pt);
-      }
-      this.render();
-    });
-
-    this.canvas.addEventListener('pointerleave', () => {
-      this.hover = null;
-      this.render();
-    });
-
     this.canvas.addEventListener('pointerdown', (e) => {
-      if (this.tool === 'select') return;
       const pt = this._getLocalPoint(e);
-      const dataPt = this._pointToData(pt);
+      if (this.tool === 'select') {
+        this.isPanning = true;
+        this.panStartX = pt.x;
+        this.panStartOffset = this.viewEndOffset;
+        this.canvas.setPointerCapture?.(e.pointerId);
+        return;
+      }
 
+      const dataPt = this._pointToData(pt);
       if (this.tool === 'hline') {
         this.drawings.push({ type: 'hline', price: dataPt.price });
+        this.onDrawingsChange(this.drawings);
+        this.render();
+        return;
+      }
+      if (this.tool === 'vline') {
+        this.drawings.push({ type: 'vline', index: dataPt.index });
         this.onDrawingsChange(this.drawings);
         this.render();
         return;
@@ -123,13 +176,111 @@ export class CandleChart {
       }
       this.render();
     });
+
+    this.canvas.addEventListener('pointermove', (e) => {
+      const pt = this._getLocalPoint(e);
+      this.hover = pt;
+
+      if (this.isPanning && this.tool === 'select') {
+        const layout = this._layout();
+        const barW = layout.main.w / Math.max(1, this._visibleSlice().items.length);
+        const deltaBars = Math.round((pt.x - this.panStartX) / Math.max(1, barW));
+        const maxOffset = Math.max(0, this.candles.length - 15);
+        this.viewEndOffset = Math.max(0, Math.min(maxOffset, this.panStartOffset + deltaBars));
+        this.render();
+        return;
+      }
+
+      if (this.draft) {
+        this.draft.p2 = this._pointToData(pt);
+      }
+
+      const { items, startIdx } = this._visibleSlice();
+      if (items.length) {
+        const layout = this._layout();
+        if (pt.x >= layout.main.x && pt.x <= layout.main.x + layout.main.w) {
+          const localIdx = Math.max(
+            0,
+            Math.min(items.length - 1, Math.floor(((pt.x - layout.main.x) / layout.main.w) * items.length))
+          );
+          const candle = items[localIdx];
+          const prev = this.candles[startIdx + localIdx - 1];
+          this.onHoverCandle(candle, prev);
+        }
+      }
+      this.render();
+    });
+
+    const endPan = () => {
+      this.isPanning = false;
+    };
+    this.canvas.addEventListener('pointerup', endPan);
+    this.canvas.addEventListener('pointercancel', endPan);
+
+    this.canvas.addEventListener('pointerleave', () => {
+      this.hover = null;
+      this.isPanning = false;
+      this.onHoverCandle(null, null);
+      this.render();
+    });
+
+    this.canvas.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        if (!this.candles.length) return;
+        const factor = e.deltaY > 0 ? 1.15 : 0.87;
+        const next = Math.round(this.viewCount * factor);
+        this.viewCount = Math.max(20, Math.min(this.candles.length, next));
+        this.render();
+      },
+      { passive: false }
+    );
+
+    this.canvas.addEventListener('dblclick', () => {
+      this.resetView();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.draft) {
+        this.draft = null;
+        this.render();
+      }
+    });
   }
 
-  setData(candles, { digits = 5, drawings = [] } = {}) {
+  setData(candles, { digits = 5, drawings = null, livePrice = null, resetZoom = false } = {}) {
     this.candles = Array.isArray(candles) ? candles : [];
     this.digits = digits;
-    this.drawings = Array.isArray(drawings) ? [...drawings] : [];
-    this.draft = null;
+    if (drawings !== null) this.drawings = Array.isArray(drawings) ? [...drawings] : [];
+    this.livePrice = livePrice ?? this.candles[this.candles.length - 1]?.close ?? null;
+    if (resetZoom) {
+      this.viewCount = Math.min(120, Math.max(20, this.candles.length));
+      this.viewEndOffset = 0;
+    } else {
+      this.viewCount = Math.max(20, Math.min(this.candles.length || 120, this.viewCount));
+    }
+    this.render();
+  }
+
+  setOptions({ chartType, theme, logScale, activeIndicators } = {}) {
+    if (chartType) this.chartType = chartType;
+    if (theme) this.themeName = theme;
+    if (typeof logScale === 'boolean') this.logScale = logScale;
+    if (activeIndicators) this.activeIndicators = new Set(activeIndicators);
+    this.render();
+  }
+
+  setVisibleCount(count) {
+    if (!this.candles.length) return;
+    this.viewCount = Math.max(20, Math.min(this.candles.length, count));
+    this.viewEndOffset = 0;
+    this.render();
+  }
+
+  resetView() {
+    this.viewCount = Math.min(120, Math.max(20, this.candles.length || 120));
+    this.viewEndOffset = 0;
     this.render();
   }
 
@@ -147,12 +298,16 @@ export class CandleChart {
     this.render();
   }
 
+  exportPng() {
+    return this.canvas.toDataURL('image/png');
+  }
+
   resize() {
     const parent = this.canvas.parentElement;
     if (!parent) return;
     const rect = parent.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.width = Math.max(240, Math.floor(rect.width));
+    this.width = Math.max(260, Math.floor(rect.width));
     this.height = Math.max(220, Math.floor(rect.height));
     this.canvas.width = Math.floor(this.width * dpr);
     this.canvas.height = Math.floor(this.height * dpr);
@@ -165,212 +320,551 @@ export class CandleChart {
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   }
 
-  _chartArea() {
-    const { padLeft, padRight, padTop, padBottom } = this.bounds;
+  _visibleSlice() {
+    const total = this.candles.length;
+    if (!total) return { items: [], startIdx: 0, endIdx: 0 };
+    const endIdx = Math.max(1, total - this.viewEndOffset);
+    const startIdx = Math.max(0, endIdx - this.viewCount);
+    return { items: this.candles.slice(startIdx, endIdx), startIdx, endIdx };
+  }
+
+  _layout() {
+    const hasRsi = this.activeIndicators.has('rsi');
+    const hasMacd = this.activeIndicators.has('macd');
+    const subCount = (hasRsi ? 1 : 0) + (hasMacd ? 1 : 0);
+    const w = Math.max(10, this.width - this.padLeft - this.padRight);
+    const availH = Math.max(100, this.height - this.padTop - this.padBottom);
+    const subH = subCount > 0 ? Math.max(68, Math.floor(availH * (subCount === 2 ? 0.19 : 0.24))) : 0;
+    const mainH = Math.max(80, availH - subH * subCount);
+
+    let yCursor = this.padTop + mainH;
+    const rsi = hasRsi ? { x: this.padLeft, y: yCursor, w, h: subH } : null;
+    if (hasRsi) yCursor += subH;
+    const macd = hasMacd ? { x: this.padLeft, y: yCursor, w, h: subH } : null;
+
     return {
-      x: padLeft,
-      y: padTop,
-      w: Math.max(10, this.width - padLeft - padRight),
-      h: Math.max(10, this.height - padTop - padBottom),
+      main: { x: this.padLeft, y: this.padTop, w, h: mainH },
+      rsi,
+      macd,
     };
   }
 
-  _priceToY(price) {
-    const area = this._chartArea();
-    const range = Math.max(1e-9, this.bounds.max - this.bounds.min);
-    return area.y + ((this.bounds.max - price) / range) * area.h;
+  _txPrice(p) {
+    return this.logScale && p > 0 ? Math.log(p) : p;
   }
 
-  _indexToX(idx) {
-    const area = this._chartArea();
-    const n = Math.max(1, this.candles.length);
-    const step = area.w / n;
-    return area.x + idx * step + step * 0.5;
+  _invPrice(v) {
+    return this.logScale ? Math.exp(v) : v;
   }
 
-  _pointToData(pt) {
-    const area = this._chartArea();
-    const n = Math.max(1, this.candles.length);
-    const idx = Math.max(0, Math.min(n - 1, Math.round(((pt.x - area.x) / area.w) * n - 0.5)));
-    const ratio = Math.max(0, Math.min(1, (pt.y - area.y) / area.h));
-    const price = this.bounds.max - ratio * (this.bounds.max - this.bounds.min);
-    return { index: idx, price };
-  }
-
-  _computeBounds() {
-    if (!this.candles.length) {
-      this.bounds.min = 0;
-      this.bounds.max = 1;
-      return;
-    }
+  _computeBounds(items) {
+    if (!items.length) return { min: 0, max: 1 };
     let min = Infinity;
     let max = -Infinity;
-    for (const c of this.candles) {
+    for (const c of items) {
       if (c.low < min) min = c.low;
       if (c.high > max) max = c.high;
     }
-    const pad = (max - min) * 0.1 || 1;
-    this.bounds.min = min - pad;
-    this.bounds.max = max + pad;
+    const tMin = this._txPrice(min);
+    const tMax = this._txPrice(max);
+    const pad = (tMax - tMin) * 0.1 || 0.001;
+    return { min: tMin - pad, max: tMax + pad };
+  }
+
+  _priceToY(price, bounds, pane) {
+    const t = this._txPrice(price);
+    const range = Math.max(1e-9, bounds.max - bounds.min);
+    return pane.y + ((bounds.max - t) / range) * pane.h;
+  }
+
+  _indexToX(absIdx, startIdx, visCount, pane) {
+    const step = pane.w / Math.max(1, visCount);
+    return pane.x + (absIdx - startIdx) * step + step * 0.5;
+  }
+
+  _pointToData(pt) {
+    const layout = this._layout();
+    const { items, startIdx } = this._visibleSlice();
+    const bounds = this._computeBounds(items);
+    const localIdx = Math.max(
+      0,
+      Math.min(Math.max(0, items.length - 1), Math.round(((pt.x - layout.main.x) / layout.main.w) * items.length - 0.5))
+    );
+    const ratio = Math.max(0, Math.min(1, (pt.y - layout.main.y) / layout.main.h));
+    const tPrice = bounds.max - ratio * (bounds.max - bounds.min);
+    return { index: startIdx + localIdx, price: this._invPrice(tPrice) };
   }
 
   _formatTime(ts) {
     return new Intl.DateTimeFormat('en-GB', {
       timeZone: this.timezone,
+      month: '2-digit',
+      day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
       hour12: false,
     }).format(new Date(ts));
   }
 
-  _drawShape(shape) {
+  _drawLineSeries(series, startIdx, endIdx, visCount, bounds, pane, color, width = 1.4) {
     const ctx = this.ctx;
-    const area = this._chartArea();
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    let started = false;
+    for (let i = startIdx; i < endIdx; i += 1) {
+      const val = series[i];
+      if (val == null) continue;
+      const x = this._indexToX(i, startIdx, visCount, pane);
+      const y = this._priceToY(val, bounds, pane);
+      if (!started) {
+        ctx.moveTo(x, y);
+        started = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
 
+  _drawShape(shape, startIdx, visCount, bounds, pane, pal) {
+    const ctx = this.ctx;
     if (shape.type === 'hline') {
-      const y = this._priceToY(shape.price);
+      const y = this._priceToY(shape.price, bounds, pane);
       ctx.save();
-      ctx.strokeStyle = COLORS.drawing;
-      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = pal.drawing;
+      ctx.lineWidth = 1.2;
       ctx.setLineDash([5, 4]);
       ctx.beginPath();
-      ctx.moveTo(area.x, y);
-      ctx.lineTo(area.x + area.w, y);
+      ctx.moveTo(pane.x, y);
+      ctx.lineTo(pane.x + pane.w, y);
       ctx.stroke();
-      ctx.fillStyle = COLORS.drawing;
+      ctx.setLineDash([]);
+      ctx.fillStyle = pal.drawing;
+      ctx.fillRect(pane.x + pane.w + 2, y - 8, this.padRight - 4, 16);
+      ctx.fillStyle = '#fff';
       ctx.font = '10px ui-monospace, monospace';
-      ctx.fillText(shape.price.toFixed(this.digits), area.x + area.w + 6, y + 3);
+      ctx.fillText(shape.price.toFixed(this.digits), pane.x + pane.w + 6, y + 3);
       ctx.restore();
       return;
     }
 
-    if (shape.type === 'trendline' && shape.p1 && shape.p2) {
+    if (shape.type === 'vline') {
+      const x = this._indexToX(shape.index, startIdx, visCount, pane);
       ctx.save();
-      ctx.strokeStyle = COLORS.drawing;
+      ctx.strokeStyle = pal.drawing;
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x, pane.y);
+      ctx.lineTo(x, pane.y + pane.h);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    if (!shape.p1 || !shape.p2) return;
+    const x1 = this._indexToX(shape.p1.index, startIdx, visCount, pane);
+    const y1 = this._priceToY(shape.p1.price, bounds, pane);
+    const x2 = this._indexToX(shape.p2.index, startIdx, visCount, pane);
+    const y2 = this._priceToY(shape.p2.price, bounds, pane);
+
+    if (shape.type === 'trendline' || shape.type === 'ray') {
+      ctx.save();
+      ctx.strokeStyle = pal.drawing;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(this._indexToX(shape.p1.index), this._priceToY(shape.p1.price));
-      ctx.lineTo(this._indexToX(shape.p2.index), this._priceToY(shape.p2.price));
+      ctx.moveTo(x1, y1);
+      if (shape.type === 'ray' && x2 !== x1) {
+        const slope = (y2 - y1) / (x2 - x1);
+        const endX = x2 > x1 ? pane.x + pane.w : pane.x;
+        ctx.lineTo(endX, y1 + slope * (endX - x1));
+      } else {
+        ctx.lineTo(x2, y2);
+      }
       ctx.stroke();
       ctx.restore();
       return;
     }
 
-    if (shape.type === 'fib' && shape.p1 && shape.p2) {
-      const x1 = Math.min(this._indexToX(shape.p1.index), this._indexToX(shape.p2.index));
-      const x2 = Math.max(this._indexToX(shape.p1.index), this._indexToX(shape.p2.index), x1 + 60);
+    if (shape.type === 'rect') {
+      ctx.save();
+      ctx.fillStyle = pal.rectFill;
+      ctx.strokeStyle = pal.drawing;
+      ctx.lineWidth = 1;
+      const rx = Math.min(x1, x2);
+      const ry = Math.min(y1, y2);
+      ctx.fillRect(rx, ry, Math.abs(x2 - x1), Math.abs(y2 - y1));
+      ctx.strokeRect(rx, ry, Math.abs(x2 - x1), Math.abs(y2 - y1));
+      ctx.restore();
+      return;
+    }
+
+    if (shape.type === 'measure') {
+      const diff = shape.p2.price - shape.p1.price;
+      const pct = shape.p1.price ? (diff / shape.p1.price) * 100 : 0;
+      const bars = Math.abs(shape.p2.index - shape.p1.index);
+      const rx = Math.min(x1, x2);
+      const ry = Math.min(y1, y2);
+      ctx.save();
+      ctx.fillStyle = pal.measureFill;
+      ctx.strokeStyle = pal.bull;
+      ctx.lineWidth = 1;
+      ctx.fillRect(rx, ry, Math.abs(x2 - x1), Math.abs(y2 - y1));
+      ctx.strokeRect(rx, ry, Math.abs(x2 - x1), Math.abs(y2 - y1));
+      const label = `${diff >= 0 ? '+' : ''}${diff.toFixed(this.digits)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%) · ${bars}b`;
+      ctx.fillStyle = pal.tagBg;
+      ctx.fillRect(rx, Math.max(pane.y, ry - 18), Math.max(120, label.length * 6.2), 16);
+      ctx.fillStyle = pal.tagText;
+      ctx.font = '10px ui-monospace, monospace';
+      ctx.fillText(label, rx + 5, Math.max(pane.y + 11, ry - 7));
+      ctx.restore();
+      return;
+    }
+
+    if (shape.type === 'fib') {
+      const leftX = Math.min(x1, x2);
+      const rightX = Math.max(x1, x2, leftX + 70);
       const diff = shape.p2.price - shape.p1.price;
       ctx.save();
       ctx.font = '10px ui-monospace, monospace';
       for (const lvl of FIB_LEVELS) {
         const price = shape.p2.price - diff * lvl;
-        const y = this._priceToY(price);
-        ctx.strokeStyle = lvl === 0.618 ? COLORS.fib : 'rgba(245, 158, 11, 0.45)';
+        const y = this._priceToY(price, bounds, pane);
+        ctx.strokeStyle = lvl === 0.618 ? pal.fib : 'rgba(245, 158, 11, 0.45)';
         ctx.lineWidth = lvl === 0.618 ? 1.4 : 1;
         ctx.beginPath();
-        ctx.moveTo(x1, y);
-        ctx.lineTo(x2, y);
+        ctx.moveTo(leftX, y);
+        ctx.lineTo(rightX, y);
         ctx.stroke();
-        ctx.fillStyle = COLORS.fib;
-        ctx.fillText(`${(lvl * 100).toFixed(1)}% (${price.toFixed(this.digits)})`, x1 + 4, y - 3);
+        ctx.fillStyle = pal.fib;
+        ctx.fillText(`${(lvl * 100).toFixed(1)}% ${price.toFixed(this.digits)}`, leftX + 4, y - 3);
       }
       ctx.restore();
     }
+  }
+
+  _renderRsiPane(pane, startIdx, endIdx, visCount, pal) {
+    const ctx = this.ctx;
+    const rsi = calcRSI(this.candles, 14);
+    ctx.save();
+    ctx.strokeStyle = pal.paneDivider;
+    ctx.beginPath();
+    ctx.moveTo(0, pane.y);
+    ctx.lineTo(this.width, pane.y);
+    ctx.stroke();
+
+    const toY = (v) => pane.y + 8 + ((100 - v) / 100) * (pane.h - 16);
+    for (const lvl of [70, 50, 30]) {
+      const y = toY(lvl);
+      ctx.strokeStyle = lvl === 50 ? pal.grid : 'rgba(168, 85, 247, 0.25)';
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(pane.x, y);
+      ctx.lineTo(pane.x + pane.w, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = pal.axisText;
+      ctx.font = '9px ui-monospace, monospace';
+      ctx.fillText(String(lvl), pane.x + pane.w + 6, y + 3);
+    }
+
+    ctx.strokeStyle = '#a855f7';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    let started = false;
+    for (let i = startIdx; i < endIdx; i += 1) {
+      if (rsi[i] == null) continue;
+      const x = this._indexToX(i, startIdx, visCount, pane);
+      const y = toY(rsi[i]);
+      if (!started) {
+        ctx.moveTo(x, y);
+        started = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = pal.axisText;
+    ctx.font = '10px ui-monospace, monospace';
+    const lastRsi = rsi[endIdx - 1];
+    ctx.fillText(`RSI(14) ${lastRsi != null ? lastRsi.toFixed(1) : '—'}`, pane.x + 6, pane.y + 13);
+    ctx.restore();
+  }
+
+  _renderMacdPane(pane, startIdx, endIdx, visCount, pal) {
+    const ctx = this.ctx;
+    const { macd, signal, histogram } = calcMACD(this.candles);
+    ctx.save();
+    ctx.strokeStyle = pal.paneDivider;
+    ctx.beginPath();
+    ctx.moveTo(0, pane.y);
+    ctx.lineTo(this.width, pane.y);
+    ctx.stroke();
+
+    let maxAbs = 0;
+    for (let i = startIdx; i < endIdx; i += 1) {
+      for (const v of [macd[i], signal[i], histogram[i]]) {
+        if (v != null) maxAbs = Math.max(maxAbs, Math.abs(v));
+      }
+    }
+    maxAbs = maxAbs || 1;
+    const midY = pane.y + pane.h / 2;
+    const scale = (pane.h - 20) / (2 * maxAbs);
+
+    const step = pane.w / Math.max(1, visCount);
+    for (let i = startIdx; i < endIdx; i += 1) {
+      const hVal = histogram[i];
+      if (hVal == null) continue;
+      const x = this._indexToX(i, startIdx, visCount, pane);
+      ctx.fillStyle = hVal >= 0 ? pal.bullAlpha : pal.bearAlpha;
+      const y = midY - hVal * scale;
+      ctx.fillRect(x - step * 0.3, Math.min(midY, y), Math.max(1, step * 0.6), Math.abs(y - midY));
+    }
+
+    const drawSubLine = (arr, color) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      let started = false;
+      for (let i = startIdx; i < endIdx; i += 1) {
+        if (arr[i] == null) continue;
+        const x = this._indexToX(i, startIdx, visCount, pane);
+        const y = midY - arr[i] * scale;
+        if (!started) {
+          ctx.moveTo(x, y);
+          started = true;
+        } else {
+          ctx.lineTo(x, y);
+        }
+      }
+      ctx.stroke();
+    };
+
+    drawSubLine(macd, '#2962ff');
+    drawSubLine(signal, '#f59e0b');
+
+    ctx.fillStyle = pal.axisText;
+    ctx.font = '10px ui-monospace, monospace';
+    ctx.fillText('MACD(12,26,9)', pane.x + 6, pane.y + 13);
+    ctx.restore();
   }
 
   render() {
     const ctx = this.ctx;
     if (!ctx || !this.width || !this.height) return;
 
-    this._computeBounds();
-    const area = this._chartArea();
+    const pal = this._palette();
+    const layout = this._layout();
+    const { main } = layout;
+    const { items, startIdx, endIdx } = this._visibleSlice();
+    const visCount = Math.max(1, items.length);
+    const bounds = this._computeBounds(items);
 
-    ctx.fillStyle = COLORS.bg;
+    ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, this.width, this.height);
 
-    // Horizontal grid & price labels
-    ctx.strokeStyle = COLORS.grid;
-    ctx.fillStyle = COLORS.axisText;
+    // Horizontal grid & price axis
+    ctx.strokeStyle = pal.grid;
+    ctx.fillStyle = pal.axisText;
     ctx.font = '10px ui-monospace, monospace';
     ctx.lineWidth = 1;
 
-    const hSteps = 5;
-    for (let i = 0; i <= hSteps; i += 1) {
-      const ratio = i / hSteps;
-      const y = area.y + ratio * area.h;
-      const price = this.bounds.max - ratio * (this.bounds.max - this.bounds.min);
+    for (let i = 0; i <= 5; i += 1) {
+      const ratio = i / 5;
+      const y = main.y + ratio * main.h;
+      const price = this._invPrice(bounds.max - ratio * (bounds.max - bounds.min));
       ctx.beginPath();
-      ctx.moveTo(area.x, y);
-      ctx.lineTo(area.x + area.w, y);
+      ctx.moveTo(main.x, y);
+      ctx.lineTo(main.x + main.w, y);
       ctx.stroke();
-      ctx.fillText(price.toFixed(this.digits), area.x + area.w + 6, y + 3);
+      ctx.fillText(price.toFixed(this.digits), main.x + main.w + 6, y + 3);
     }
 
-    // Candles
-    const n = this.candles.length;
-    if (n > 0) {
-      const step = area.w / n;
-      const bodyW = Math.max(2, step * 0.62);
-
-      // Vertical time grid
-      const timeEvery = Math.max(1, Math.floor(n / 6));
-      for (let i = 0; i < n; i += timeEvery) {
-        const x = this._indexToX(i);
-        ctx.strokeStyle = COLORS.grid;
+    // Vertical time grid
+    if (items.length) {
+      const every = Math.max(1, Math.floor(visCount / 6));
+      for (let i = startIdx; i < endIdx; i += every) {
+        const x = this._indexToX(i, startIdx, visCount, main);
+        ctx.strokeStyle = pal.grid;
         ctx.beginPath();
-        ctx.moveTo(x, area.y);
-        ctx.lineTo(x, area.y + area.h);
+        ctx.moveTo(x, main.y);
+        ctx.lineTo(x, this.height - this.padBottom);
         ctx.stroke();
-        ctx.fillStyle = COLORS.axisText;
-        ctx.fillText(this._formatTime(this.candles[i].time), x - 14, this.height - 10);
+        ctx.fillStyle = pal.axisText;
+        ctx.fillText(this._formatTime(this.candles[i].time), x - 28, this.height - 9);
       }
 
-      for (let i = 0; i < n; i += 1) {
-        const c = this.candles[i];
-        const x = this._indexToX(i);
-        const yOpen = this._priceToY(c.open);
-        const yClose = this._priceToY(c.close);
-        const yHigh = this._priceToY(c.high);
-        const yLow = this._priceToY(c.low);
-        const isBull = c.close >= c.open;
-        const color = isBull ? COLORS.bull : COLORS.bear;
+      // Volume overlay
+      if (this.activeIndicators.has('volume')) {
+        let maxVol = 0;
+        for (const c of items) maxVol = Math.max(maxVol, c.volume || 0);
+        if (maxVol > 0) {
+          const step = main.w / visCount;
+          const volH = main.h * 0.18;
+          for (let i = startIdx; i < endIdx; i += 1) {
+            const c = this.candles[i];
+            const h = ((c.volume || 0) / maxVol) * volH;
+            const x = this._indexToX(i, startIdx, visCount, main);
+            ctx.fillStyle = c.close >= c.open ? pal.bullAlpha : pal.bearAlpha;
+            ctx.fillRect(x - step * 0.32, main.y + main.h - h, Math.max(1, step * 0.64), h);
+          }
+        }
+      }
 
-        ctx.strokeStyle = color;
-        ctx.fillStyle = color;
-        ctx.lineWidth = 1;
+      // Bollinger Bands
+      if (this.activeIndicators.has('bb')) {
+        const bb = calcBollinger(this.candles, 20, 2);
+        this._drawLineSeries(bb.upper, startIdx, endIdx, visCount, bounds, main, 'rgba(100, 116, 139, 0.7)', 1);
+        this._drawLineSeries(bb.mid, startIdx, endIdx, visCount, bounds, main, 'rgba(100, 116, 139, 0.5)', 1);
+        this._drawLineSeries(bb.lower, startIdx, endIdx, visCount, bounds, main, 'rgba(100, 116, 139, 0.7)', 1);
+      }
+
+      // Price series by chartType
+      const step = main.w / visCount;
+      const bodyW = Math.max(2, step * 0.62);
+
+      if (this.chartType === 'line' || this.chartType === 'area') {
+        ctx.save();
         ctx.beginPath();
-        ctx.moveTo(x, yHigh);
-        ctx.lineTo(x, yLow);
+        items.forEach((c, idx) => {
+          const x = this._indexToX(startIdx + idx, startIdx, visCount, main);
+          const y = this._priceToY(c.close, bounds, main);
+          if (idx === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = pal.line;
+        ctx.lineWidth = 1.8;
         ctx.stroke();
 
-        const top = Math.min(yOpen, yClose);
-        const h = Math.max(1.5, Math.abs(yClose - yOpen));
-        ctx.fillRect(x - bodyW / 2, top, bodyW, h);
+        if (this.chartType === 'area') {
+          const lastX = this._indexToX(endIdx - 1, startIdx, visCount, main);
+          const firstX = this._indexToX(startIdx, startIdx, visCount, main);
+          ctx.lineTo(lastX, main.y + main.h);
+          ctx.lineTo(firstX, main.y + main.h);
+          ctx.closePath();
+          const grad = ctx.createLinearGradient(0, main.y, 0, main.y + main.h);
+          grad.addColorStop(0, pal.areaTop);
+          grad.addColorStop(1, pal.areaBot);
+          ctx.fillStyle = grad;
+          ctx.fill();
+        }
+        ctx.restore();
+      } else {
+        for (let i = startIdx; i < endIdx; i += 1) {
+          const c = this.candles[i];
+          const x = this._indexToX(i, startIdx, visCount, main);
+          const yOpen = this._priceToY(c.open, bounds, main);
+          const yClose = this._priceToY(c.close, bounds, main);
+          const yHigh = this._priceToY(c.high, bounds, main);
+          const yLow = this._priceToY(c.low, bounds, main);
+          const isBull = c.close >= c.open;
+          const color = isBull ? pal.bull : pal.bear;
+
+          ctx.strokeStyle = color;
+          ctx.fillStyle = color;
+          ctx.lineWidth = 1;
+
+          if (this.chartType === 'bar') {
+            ctx.beginPath();
+            ctx.moveTo(x, yHigh);
+            ctx.lineTo(x, yLow);
+            ctx.moveTo(x - bodyW * 0.45, yOpen);
+            ctx.lineTo(x, yOpen);
+            ctx.moveTo(x, yClose);
+            ctx.lineTo(x + bodyW * 0.45, yClose);
+            ctx.stroke();
+          } else {
+            ctx.beginPath();
+            ctx.moveTo(x, yHigh);
+            ctx.lineTo(x, yLow);
+            ctx.stroke();
+            const top = Math.min(yOpen, yClose);
+            const h = Math.max(1.5, Math.abs(yClose - yOpen));
+            if (this.chartType === 'hollow' && isBull) {
+              ctx.fillStyle = pal.bg;
+              ctx.fillRect(x - bodyW / 2, top, bodyW, h);
+              ctx.strokeRect(x - bodyW / 2, top, bodyW, h);
+            } else {
+              ctx.fillRect(x - bodyW / 2, top, bodyW, h);
+            }
+          }
+        }
+      }
+
+      // Overlay moving averages / VWAP
+      if (this.activeIndicators.has('ema9')) this._drawLineSeries(calcEMA(this.candles, 9), startIdx, endIdx, visCount, bounds, main, '#f59e0b');
+      if (this.activeIndicators.has('ema21')) this._drawLineSeries(calcEMA(this.candles, 21), startIdx, endIdx, visCount, bounds, main, '#3b82f6');
+      if (this.activeIndicators.has('sma20')) this._drawLineSeries(calcSMA(this.candles, 20), startIdx, endIdx, visCount, bounds, main, '#06b6d4');
+      if (this.activeIndicators.has('sma50')) this._drawLineSeries(calcSMA(this.candles, 50), startIdx, endIdx, visCount, bounds, main, '#a855f7');
+      if (this.activeIndicators.has('ema200')) this._drawLineSeries(calcEMA(this.candles, 200), startIdx, endIdx, visCount, bounds, main, '#f97316', 1.6);
+      if (this.activeIndicators.has('vwap')) this._drawLineSeries(calcVWAP(this.candles), startIdx, endIdx, visCount, bounds, main, '#eab308', 1.4);
+
+      // Live price line
+      if (this.livePrice != null) {
+        const last = items[items.length - 1];
+        const liveColor = last && last.close >= last.open ? pal.bull : pal.bear;
+        const y = this._priceToY(this.livePrice, bounds, main);
+        if (y >= main.y && y <= main.y + main.h) {
+          ctx.save();
+          ctx.strokeStyle = liveColor;
+          ctx.setLineDash([2, 3]);
+          ctx.beginPath();
+          ctx.moveTo(main.x, y);
+          ctx.lineTo(main.x + main.w, y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = liveColor;
+          ctx.fillRect(main.x + main.w + 2, y - 9, this.padRight - 4, 18);
+          ctx.fillStyle = '#fff';
+          ctx.font = 'bold 10px ui-monospace, monospace';
+          ctx.fillText(Number(this.livePrice).toFixed(this.digits), main.x + main.w + 6, y + 3);
+          ctx.restore();
+        }
       }
     }
 
     // Drawings
-    for (const shape of this.drawings) this._drawShape(shape);
-    if (this.draft) this._drawShape(this.draft);
+    for (const shape of this.drawings) this._drawShape(shape, startIdx, visCount, bounds, main, pal);
+    if (this.draft) this._drawShape(this.draft, startIdx, visCount, bounds, main, pal);
+
+    // Sub-panes
+    if (layout.rsi) this._renderRsiPane(layout.rsi, startIdx, endIdx, visCount, pal);
+    if (layout.macd) this._renderMacdPane(layout.macd, startIdx, endIdx, visCount, pal);
+
+    // Right price axis separator
+    ctx.strokeStyle = pal.paneDivider;
+    ctx.beginPath();
+    ctx.moveTo(main.x + main.w, 0);
+    ctx.lineTo(main.x + main.w, this.height);
+    ctx.stroke();
 
     // Crosshair
-    if (this.hover && this.hover.x >= area.x && this.hover.x <= area.x + area.w && this.hover.y >= area.y && this.hover.y <= area.y + area.h) {
-      const price = this._pointToData(this.hover).price;
+    if (this.hover && this.hover.x >= main.x && this.hover.x <= main.x + main.w && this.hover.y >= main.y && this.hover.y <= this.height - this.padBottom) {
       ctx.save();
-      ctx.strokeStyle = COLORS.crosshair;
+      ctx.strokeStyle = pal.crosshair;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
-      ctx.moveTo(this.hover.x, area.y);
-      ctx.lineTo(this.hover.x, area.y + area.h);
-      ctx.moveTo(area.x, this.hover.y);
-      ctx.lineTo(area.x + area.w, this.hover.y);
+      ctx.moveTo(this.hover.x, main.y);
+      ctx.lineTo(this.hover.x, this.height - this.padBottom);
+      if (this.hover.y <= main.y + main.h) {
+        ctx.moveTo(main.x, this.hover.y);
+        ctx.lineTo(main.x + main.w, this.hover.y);
+      }
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = COLORS.priceTagBg;
-      ctx.fillRect(area.x + area.w + 2, this.hover.y - 9, this.bounds.padRight - 4, 18);
-      ctx.fillStyle = COLORS.priceTagText;
-      ctx.fillText(price.toFixed(this.digits), area.x + area.w + 6, this.hover.y + 3);
+      if (this.hover.y <= main.y + main.h) {
+        const price = this._pointToData(this.hover).price;
+        ctx.fillStyle = pal.tagBg;
+        ctx.fillRect(main.x + main.w + 2, this.hover.y - 9, this.padRight - 4, 18);
+        ctx.fillStyle = pal.tagText;
+        ctx.font = '10px ui-monospace, monospace';
+        ctx.fillText(price.toFixed(this.digits), main.x + main.w + 6, this.hover.y + 3);
+      }
       ctx.restore();
     }
   }

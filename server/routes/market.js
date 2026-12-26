@@ -67,9 +67,11 @@ const TIMEFRAME_MAP = Object.freeze({
   M1: { interval: '1m', range: '1d' },
   M5: { interval: '5m', range: '5d' },
   M15: { interval: '15m', range: '5d' },
+  M30: { interval: '30m', range: '5d' },
   H1: { interval: '60m', range: '1mo' },
   H4: { interval: '60m', range: '3mo', aggregate: 4 },
   D1: { interval: '1d', range: '1y' },
+  W1: { interval: '1wk', range: '5y' },
 });
 
 export function mapToYahooSymbol(symbolId) {

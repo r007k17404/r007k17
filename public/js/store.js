@@ -1,16 +1,22 @@
-const STORAGE_NAMESPACE = 'r007k17.terminal.v1';
+const STORAGE_NAMESPACE = 'r007k17.terminal.v2';
 
 const DEFAULT_STATE = Object.freeze({
   prefs: {
     symbol: 'EURUSD',
     timeframe: 'M15',
+    chartType: 'candles',
+    theme: 'dark',
     preferredProvider: 'mt5',
     autoFailover: true,
-    leftDrawerOpen: true,
-    rightDrawerOpen: true,
+    livePolling: true,
+    logScale: false,
+    rightTab: 'watchlist',
+    rightDockOpen: true,
+    activeIndicators: ['ema21', 'volume'],
   },
-  historyLimit: 500,
+  historyLimit: 300,
   drawings: {},
+  alerts: [],
 });
 
 function safeParse(raw, fallback) {
@@ -41,10 +47,14 @@ class TerminalStore {
 
   getPrefs(overrides = {}) {
     const raw = this.storage?.getItem(this._key('prefs'));
+    const parsed = safeParse(raw, {});
     return {
       ...DEFAULT_STATE.prefs,
       ...overrides,
-      ...safeParse(raw, {}),
+      ...parsed,
+      activeIndicators: Array.isArray(parsed.activeIndicators)
+        ? parsed.activeIndicators
+        : [...DEFAULT_STATE.prefs.activeIndicators],
     };
   }
 
@@ -94,11 +104,24 @@ class TerminalStore {
     return Object.values(all).reduce((sum, list) => sum + (Array.isArray(list) ? list.length : 0), 0);
   }
 
+  getAlerts() {
+    const raw = this.storage?.getItem(this._key('alerts'));
+    const list = safeParse(raw, []);
+    return Array.isArray(list) ? list : [];
+  }
+
+  saveAlerts(alerts) {
+    const safeList = Array.isArray(alerts) ? alerts : [];
+    this.storage?.setItem(this._key('alerts'), JSON.stringify(safeList));
+    return safeList;
+  }
+
   reset() {
     if (!this.storage) return;
     this.storage.removeItem(this._key('prefs'));
     this.storage.removeItem(this._key('historyLimit'));
     this.storage.removeItem(this._key('drawings'));
+    this.storage.removeItem(this._key('alerts'));
   }
 }
 
