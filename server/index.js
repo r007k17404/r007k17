@@ -215,12 +215,23 @@ const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(process
 if (isDirectRun) {
   const config = loadConfig();
   const server = createAppServer(config);
+  const rawPort = process.env.PORT?.trim();
+  const isSocketPath = rawPort && !/^\d+$/.test(rawPort);
 
-  server.listen(config.port, config.host, () => {
+  const onListening = () => {
+    const target = isSocketPath ? rawPort : `http://${config.host}:${config.port}`;
     console.log(
-      `[R007K17 Trading Terminal] listening on http://${config.host}:${config.port} (Node ${process.version}, ${config.nodeEnv})`
+      `[R007K17 Trading Terminal] listening on ${target} (Node ${process.version}, ${config.nodeEnv})`
     );
-  });
+  };
+
+  if (isSocketPath) {
+    server.listen(rawPort, onListening);
+  } else {
+    const listenHost = process.env.HOST?.trim() || (config.isProd ? undefined : config.host);
+    if (listenHost) server.listen(config.port, listenHost, onListening);
+    else server.listen(config.port, onListening);
+  }
 
   const shutdown = (signal) => {
     console.log(`[server] received ${signal}, shutting down...`);
