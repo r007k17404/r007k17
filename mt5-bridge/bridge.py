@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""
+Read-only MetaTrader 5 HTTP Bridge for Windows.
+Uses only Python stdlib + the official MetaTrader5 SDK.
+NO order execution endpoints exist in this service.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import os
+import sys
+import threading
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+try:
+    import MetaTrader5 as mt5
+except ImportError as exc:
+    print(
+        "ERROR: MetaTrader5 package is not installed. "
+        "Run: pip install -r mt5-bridge/requirements.txt",
+        file=sys.stderr,
+    )
+    raise SystemExit(1) from exc
+
+
+MT5_LOCK = threading.Lock()
+
+
+def load_dotenv(path: str) -> None:
+    if not os.path.isfile(path):
+        return
+    with open(path, "r", encoding="utf-8") as fh:
+        for line in fh:
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or "=" not in stripped:
+                continue
+            key, val = stripped.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = val
+
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(SCRIPT_DIR, ".env"))
+load_dotenv(os.path.join(os.path.dirname(SCRIPT_DIR), ".env"))
+
+HOST = os.environ.get("MT5_BRIDGE_HOST", "127.0.0.1").strip() or "127.0.0.1"
+PORT = int(os.environ.get("MT5_BRIDGE_PORT", "8787"))
+BRIDGE_KEY = os.environ.get("MT5_BRIDGE_KEY", "").strip()
+SYMBOL_PREFIX = os.environ.get("MT5_SYMBOL_PREFIX", "").strip()
+SYMBOL_SUFFIX = os.environ.get("MT5_SYMBOL_SUFFIX", "").strip()
+
+TIMEFRAME_MAP = {
+    "M1": mt5.TIMEFRAME_M1,
+    "M5": mt5.TIMEFRAME_M5,
+    "M15": mt5.TIMEFRAME_M15,
+    "M30": mt5.TIMEFRAME_M30,
+    "H1": mt5.TIMEFRAME_H1,
+    "H4": mt5.TIMEFRAME_H4,
+    "D1": mt5.TIMEFRAME_D1,
+    "W1": mt5.TIMEFRAME_W1,
+}
+
+
+def ensure_connected() -> tuple[bool, str | None]:
+    if mt5.terminal_info() is not None:
+        return True, None
+    if not mt5.initialize():
+        code, msg = mt5.last_error()
+        return False, f"MT5 initialize failed ({code}): {msg}"
+    return True, None
+
+
+def resolve_symbol(raw_symbol: str) -> str | None:
+    symbol = raw_symbol.strip()
+    if not symbol:
+        return None
+    candidates = [symbol]
+    if SYMBOL_PREFIX or SYMBOL_SUFFIX:
+        candidates.insert(0, f"{SYMBOL_PREFIX}{symbol}{SYMBOL_SUFFIX}")
+    # Common broker suffix fallback if user didn't configure one explicitly
+    for sfx in ("m", ".pro", ".raw", ".c", "_i", "micro"):
+        if not symbol.endswith(sfx):
+            candidates.append(f"{symbol}{sfx}")
+
+    for cand in candidates:
+        info = mt5.symbol_info(cand)
+        if info is not None:
+            if not info.visible:
+                mt5.symbol_select(cand, True)
+            return cand
+    return None
+
+
+def serialize_tick(symbol: str, tick: Any) -> dict[str, Any]:
+    return {
+        "symbol": symbol,
+        "bid": float(tick.bid),
+        "ask": float(tick.ask),
+        "last": float(tick.last or tick.bid),
+        "time": int(tick.time_msc) if getattr(tick, "time_msc", 0) else int(tick.time) * 1000,
+    }
+
+
+def serialize_rates(rates: Any) -> list[dict[str, Any]]:
+    candles: list[dict[str, Any]] = []
+    for row in rates:
+        candles.append(
+            {
+                "time": int(row["time"]) * 1000,
+                "open": float(row["open"]),
+                "high": float(row["high"]),
+                "low": float(row["low"]),
+                "close": float(row["close"]),
+                "volume": int(row["tick_volume"]),
+            }
+        )
+    return candles
+
+
+class BridgeHandler(BaseHTTPRequestHandler):
+    server_version = "R007K17-MT5-Bridge/1.0"
+
+    def log_message(self, format: str, *args: Any) -> None:
+        ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
+        print(f"[{ts}] {self.address_string()} - {format % args}")
+
+    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Read-Only", "true")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _check_auth(self) -> bool:
+        if not BRIDGE_KEY:
+            return True
+        provided = self.headers.get("X-MT5-Bridge-Key", "").strip()
+        return bool(provided) and hmac.compare_digest(provided, BRIDGE_KEY)
+
+    def do_HEAD(self) -> None:
+        self.do_GET()
+
+    def do_POST(self) -> None:
+        self._send_json(405, {"error": "Read-only bridge: only GET/HEAD allowed."})
+
+    def do_PUT(self) -> None:
+        self.do_POST()
+
+    def do_DELETE(self) -> None:
+        self.do_POST()
+
+    def do_PATCH(self) -> None:
+        self.do_POST()
+
+    def do_GET(self) -> None:
+        if not self._check_auth():
+            self._send_json(401, {"error": "Unauthorized: invalid X-MT5-Bridge-Key"})
+            return
+
+        parsed = urlparse(self.path)
+        path = parsed.path.rstrip("/") or "/health"
+        qs = parse_qs(parsed.query)
+
+        with MT5_LOCK:
+            ok, err = ensure_connected()
+            if not ok:
+                self._send_json(503, {"status": "disconnected", "error": err})
+                return
+
+            if path in ("/health", "/status"):
+                term = mt5.terminal_info()
+                acct = mt5.account_info()
+                self._send_json(
+                    200,
+                    {
+                        "status": "ok",
+                        "provider": "mt5",
+                        "readOnly": True,
+                        "connected": bool(term and term.connected),
+                        "company": term.company if term else None,
+                        "server": acct.server if acct else None,
+                        "timeUtc": datetime.now(timezone.utc).isoformat(),
+                    },
+                )
+                return
+
+            if path == "/symbols":
+                raw = mt5.symbols_get() or []
+                names = [s.name for s in raw[:1000]]
+                self._send_json(200, {"count": len(names), "symbols": names})
+                return
+
+            if path == "/quote":
+                raw_sym = (qs.get("symbol") or [""])[0]
+                resolved = resolve_symbol(raw_sym)
+                if not resolved:
+                    self._send_json(404, {"error": f"Symbol not found in MT5: {raw_sym}"})
+                    return
+                tick = mt5.symbol_info_tick(resolved)
+                if tick is None:
+                    self._send_json(503, {"error": f"No tick available for {resolved}"})
+                    return
+                self._send_json(200, {"provider": "mt5", **serialize_tick(resolved, tick)})
+                return
+
+            if path == "/quotes":
+                raw_list = (qs.get("symbols") or [""])[0]
+                requested = [s.strip() for s in raw_list.split(",") if s.strip()][:100]
+                quotes: dict[str, Any] = {}
+                for sym in requested:
+                    resolved = resolve_symbol(sym)
+                    if not resolved:
+                        continue
+                    tick = mt5.symbol_info_tick(resolved)
+                    if tick is not None:
+                        quotes[sym] = serialize_tick(resolved, tick)
+                self._send_json(200, {"provider": "mt5", "count": len(quotes), "quotes": quotes})
+                return
+
+            if path in ("/candles", "/rates"):
+                raw_sym = (qs.get("symbol") or [""])[0]
+                tf_key = (qs.get("timeframe") or ["M15"])[0].upper()
+                count_raw = (qs.get("count") or qs.get("limit") or ["180"])[0]
+                try:
+                    count = max(10, min(5000, int(count_raw)))
+                except ValueError:
+                    count = 180
+
+                tf = TIMEFRAME_MAP.get(tf_key)
+                if tf is None:
+                    self._send_json(400, {"error": f"Unsupported timeframe: {tf_key}"})
+                    return
+
+                resolved = resolve_symbol(raw_sym)
+                if not resolved:
+                    self._send_json(404, {"error": f"Symbol not found in MT5: {raw_sym}"})
+                    return
+
+                rates = mt5.copy_rates_from_pos(resolved, tf, 0, count)
+                if rates is None or len(rates) == 0:
+                    self._send_json(503, {"error": f"No rates returned for {resolved} ({tf_key})"})
+                    return
+
+                candles = serialize_rates(rates)
+                tick = mt5.symbol_info_tick(resolved)
+                price = float(tick.bid) if tick else candles[-1]["close"]
+                self._send_json(
+                    200,
+                    {
+                        "provider": "mt5",
+                        "source": "MT5",
+                        "symbol": raw_sym.upper(),
+                        "mt5Symbol": resolved,
+                        "timeframe": tf_key,
+                        "price": price,
+                        "count": len(candles),
+                        "candles": candles,
+                    },
+                )
+                return
+
+            if path == "/ticks":
+                raw_sym = (qs.get("symbol") or [""])[0]
+                count_raw = (qs.get("count") or ["100"])[0]
+                try:
+                    count = max(1, min(1000, int(count_raw)))
+                except ValueError:
+                    count = 100
+
+                resolved = resolve_symbol(raw_sym)
+                if not resolved:
+                    self._send_json(404, {"error": f"Symbol not found in MT5: {raw_sym}"})
+                    return
+
+                now_utc = datetime.now(timezone.utc)
+                raw_ticks = mt5.copy_ticks_from(resolved, now_utc, count, mt5.COPY_TICKS_ALL)
+                ticks = []
+                if raw_ticks is not None:
+                    for t in raw_ticks[-count:]:
+                        ticks.append(
+                            {
+                                "time": int(t["time_msc"]),
+                                "bid": float(t["bid"]),
+                                "ask": float(t["ask"]),
+                            }
+                        )
+                self._send_json(200, {"provider": "mt5", "symbol": resolved, "count": len(ticks), "ticks": ticks})
+                return
+
+        self._send_json(404, {"error": f"Endpoint not found: {path}"})
+
+
+def main() -> None:
+    if not BRIDGE_KEY:
+        print("WARNING: MT5_BRIDGE_KEY is empty. Set MT5_BRIDGE_KEY in .env before exposing beyond localhost.")
+    ok, err = ensure_connected()
+    if ok:
+        term = mt5.terminal_info()
+        print(f"Connected to MT5: {term.company if term else 'Unknown'}")
+    else:
+        print(f"WARNING: {err} (bridge will retry on incoming requests)")
+
+    server = ThreadingHTTPServer((HOST, PORT), BridgeHandler)
+    print(f"[MT5 Bridge] Read-only server listening on http://{HOST}:{PORT}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n[MT5 Bridge] Shutting down...")
+    finally:
+        server.server_close()
+        mt5.shutdown()
+
+
+if __name__ == "__main__":
+    main()

@@ -239,7 +239,38 @@ async function bootstrap() {
       els.dataModeBadge.textContent = 'Loading…';
     }
 
-    // Try live public market candles (MT5/Biquote hooks take priority when configured)
+    // 1. Try MT5 Bridge first when configured
+    if (runtimeConfig.providers?.mt5Configured) {
+      try {
+        const mt5Sym = encodeURIComponent(market.mt5 || market.id);
+        const mt5Url = `/api/mt5/candles?symbol=${mt5Sym}&timeframe=${encodeURIComponent(state.prefs.timeframe)}&count=${count}`;
+        const res = await fetch(mt5Url, { headers: { Accept: 'application/json' } });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const payload = await res.json();
+        if (seq !== activeLoadSeq) return;
+        if (Array.isArray(payload.candles) && payload.candles.length > 0) {
+          chart.setData(payload.candles, { digits, drawings: savedDrawings });
+          const lastPrice = payload.price ?? payload.candles[payload.candles.length - 1].close;
+          if (lastPrice != null && els.activePrice) {
+            els.activePrice.textContent = Number(lastPrice).toFixed(digits);
+          }
+          if (els.dataModeBadge) {
+            els.dataModeBadge.textContent = `Live · MT5 (${payload.mt5Symbol || market.mt5 || market.id})`;
+          }
+          if (els.activeProvider) {
+            els.activeProvider.textContent = 'MT5: live';
+          }
+          if (els.providerLed) {
+            els.providerLed.className = 'led led--ok';
+          }
+          return;
+        }
+      } catch {
+        if (seq !== activeLoadSeq) return;
+      }
+    }
+
+    // 2. Fallback to live public market candles (Yahoo Finance proxy)
     try {
       const url = `/api/market/candles?symbol=${encodeURIComponent(market.id)}&timeframe=${encodeURIComponent(state.prefs.timeframe)}&limit=${count}`;
       const res = await fetch(url, { headers: { Accept: 'application/json' } });
