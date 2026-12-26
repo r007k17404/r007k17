@@ -188,14 +188,101 @@ details.ec-ev>summary:hover {
   color: #ffffff !important;
 }
 .tv-tf-btn.active,
-.tv-rail-btn.active,
-.tv-tool-btn.active {
+.tv-rail-btn.active {
   background: var(--lg-pill-active) !important;
   color: #ffffff !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.48),
     inset 0 -1px 0 rgba(255, 255, 255, 0.08),
     0 4px 14px rgba(0, 0, 0, 0.28) !important;
+}
+
+.tv-tool-btn svg {
+  width: 18px !important;
+  height: 18px !important;
+  filter: none !important;
+  transform: none !important;
+  transition: color 140ms ease, opacity 140ms ease !important;
+}
+
+/* ── Clean Minimal Monochrome Left Drawing Rail ── */
+.tv-left-rail,
+.tv-draw-rail,
+.tv-toolbar-left {
+  background: #0d0f14 !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.07) !important;
+  box-shadow: none !important;
+  padding: 6px 4px !important;
+  gap: 3px !important;
+}
+
+.tv-tool-btn {
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: 7px !important;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  box-shadow: none !important;
+  color: #8b93a7 !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+.tv-tool-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.07) !important;
+  border-color: rgba(255, 255, 255, 0.06) !important;
+  color: #f0f3fa !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.tv-tool-btn.active {
+  background: rgba(41, 98, 255, 0.16) !important;
+  border-color: rgba(41, 98, 255, 0.38) !important;
+  color: #6ea8fe !important;
+  box-shadow: none !important;
+}
+
+.tv-tool-btn.toggle-on {
+  background: rgba(41, 98, 255, 0.14) !important;
+  border-color: rgba(41, 98, 255, 0.32) !important;
+  color: #6ea8fe !important;
+  box-shadow: none !important;
+}
+
+/* Strip rainbow colors from left-rail SVGs → clean uniform monochrome line icons */
+.tv-tool-btn svg * {
+  stroke: currentColor !important;
+  stroke-width: 1.5 !important;
+  stroke-linecap: round !important;
+  stroke-linejoin: round !important;
+}
+
+.tv-tool-btn svg [fill]:not([fill="none"]) {
+  fill: currentColor !important;
+}
+
+.tv-tool-btn svg rect[fill]:not([fill="none"]) {
+  fill: rgba(255, 255, 255, 0.06) !important;
+}
+
+.tv-tool-btn .tv-tool-caret,
+.tv-tool-btn::after {
+  opacity: 0.38 !important;
+}
+
+.tv-tool-btn:hover .tv-tool-caret,
+.tv-tool-btn:hover::after {
+  opacity: 0.85 !important;
+}
+
+.tv-tool-sep,
+.tv-left-sep {
+  background: rgba(255, 255, 255, 0.08) !important;
+  height: 1px !important;
+  margin: 5px 7px !important;
 }
 .tv-btn.primary {
   background: linear-gradient(180deg, rgba(100, 210, 255, 0.42), rgba(75, 160, 255, 0.32)) !important;
