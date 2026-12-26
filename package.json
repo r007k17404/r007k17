@@ -1,0 +1,17 @@
+{
+  "name": "r007k17-market-terminal",
+  "version": "0.1.0",
+  "description": "Premium Black Node.js market terminal with read-only MT5 bridge proxy, Biquote failover, and BST economic calendar.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "node --watch server/index.js",
+    "start": "node server/index.js",
+    "test": "node --test"
+  },
+  "author": "r007k17404",
+  "license": "UNLICENSED"
+}

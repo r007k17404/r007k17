@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>R007K17 Terminal</title>
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/config/runtime.js" defer></script>
+  <script type="module" src="/js/main.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar__brand">
+        <span class="brand-mark" aria-hidden="true">R7</span>
+        <h1 class="topbar__title" id="app-title">R007K17 Terminal</h1>
+      </div>
+
+      <div class="topbar__ticker" aria-live="polite">
+        <span class="ticker__symbol" id="active-symbol">EUR/USD</span>
+        <span class="ticker__price" id="active-price">—</span>
+        <span class="badge badge--provider" id="active-provider">Connecting</span>
+      </div>
+
+      <nav class="topbar__actions" aria-label="Primary actions">
+        <div class="mini-clock" id="bst-clock" title="Bangladesh Standard Time (UTC+6)">--:-- BST</div>
+        <button type="button" class="btn btn--ghost" id="btn-toggle-markets" aria-expanded="true" aria-controls="left-drawer">Markets</button>
+        <button type="button" class="btn btn--ghost" id="btn-toggle-calendar" aria-expanded="true" aria-controls="right-drawer">Calendar</button>
+        <button type="button" class="btn btn--primary" id="btn-open-settings">Settings</button>
+      </nav>
+    </header>
+
+    <div class="workspace">
+      <nav class="rail rail--left" aria-label="Tool rail">
+        <button type="button" class="rail__btn is-active" data-tool="select" title="Select" aria-label="Select tool">Sel</button>
+        <button type="button" class="rail__btn" data-tool="trendline" title="Trendline" aria-label="Trendline tool">TL</button>
+        <button type="button" class="rail__btn" data-tool="hline" title="Horizontal line" aria-label="Horizontal line tool">HL</button>
+        <button type="button" class="rail__btn" data-tool="fib" title="Fibonacci" aria-label="Fibonacci tool">Fib</button>
+        <button type="button" class="rail__btn" data-tool="clear" title="Clear drawings" aria-label="Clear drawings">Clr</button>
+      </nav>
+
+      <aside class="drawer drawer--left" id="left-drawer" aria-label="Markets watchlist">
+        <div class="drawer__header">
+          <h2 class="drawer__title">Markets <span class="count-pill" id="markets-count">0</span></h2>
+        </div>
+
+        <search class="drawer__search">
+          <label class="visually-hidden" for="market-search">Filter symbols</label>
+          <input type="search" id="market-search" class="input" placeholder="Search 53 symbols…">
+        </search>
+
+        <div class="filter-pills" id="market-groups" role="group" aria-label="Market groups">
+          <button type="button" class="pill is-active" data-group="All">All</button>
+          <button type="button" class="pill" data-group="Forex">Forex</button>
+          <button type="button" class="pill" data-group="Metals">Metals</button>
+          <button type="button" class="pill" data-group="Energy">Energy</button>
+          <button type="button" class="pill" data-group="Indices">Indices</button>
+          <button type="button" class="pill" data-group="Crypto">Crypto</button>
+        </div>
+
+        <ul class="market-list" id="market-list" role="listbox" aria-label="Symbols"></ul>
+      </aside>
+
+      <main class="stage" id="chart-stage">
+        <section class="stage__toolbar" aria-label="Chart controls">
+          <div class="timeframe-group" id="timeframe-group" role="group" aria-label="Timeframe">
+            <button type="button" class="tf-btn" data-tf="M1">M1</button>
+            <button type="button" class="tf-btn" data-tf="M5">M5</button>
+            <button type="button" class="tf-btn is-active" data-tf="M15">M15</button>
+            <button type="button" class="tf-btn" data-tf="H1">H1</button>
+            <button type="button" class="tf-btn" data-tf="H4">H4</button>
+            <button type="button" class="tf-btn" data-tf="D1">D1</button>
+          </div>
+          <div class="stage__meta">
+            <span class="meta-item">History: <strong id="history-limit-label">500</strong></span>
+            <span class="meta-item">Drawings: <strong id="drawings-count-label">0</strong></span>
+          </div>
+        </section>
+
+        <section class="chart-surface" aria-label="Market workspace">
+          <div class="chart-placeholder">
+            <div class="chart-placeholder__header">
+              <span class="led led--idle" id="provider-led" aria-hidden="true"></span>
+              <h2 id="stage-heading">EUR/USD · M15</h2>
+            </div>
+            <p class="chart-placeholder__sub" id="stage-status">
+              Terminal shell ready. Connect MT5 Bridge or Biquote feed to stream live candles and ticks.
+            </p>
+            <div class="provider-strip" id="provider-status-strip"></div>
+          </div>
+        </section>
+      </main>
+
+      <aside class="drawer drawer--right" id="right-drawer" aria-label="Economic calendar">
+        <div class="drawer__header">
+          <h2 class="drawer__title">Economic Calendar</h2>
+          <button type="button" class="btn btn--xs" id="btn-refresh-calendar">Refresh</button>
+        </div>
+
+        <div id="calendar-root"></div>
+      </aside>
+    </div>
+
+    <footer class="statusbar">
+      <div class="statusbar__left">
+        <span class="status-dot" id="health-dot" aria-hidden="true"></span>
+        <span id="health-text">Checking server health…</span>
+      </div>
+      <div class="statusbar__right">
+        <span>Read-only MT5 Proxy</span>
+        <span aria-hidden="true">·</span>
+        <span>BST (UTC+6)</span>
+      </div>
+    </footer>
+  </div>
+
+  <dialog class="modal" id="settings-modal" aria-labelledby="settings-title">
+    <form method="dialog" class="modal__form">
+      <header class="modal__header">
+        <h2 id="settings-title">Terminal Settings</h2>
+        <button type="submit" value="close" class="btn btn--xs" aria-label="Close settings">Close</button>
+      </header>
+
+      <div class="modal__body">
+        <div class="field">
+          <label for="setting-history-limit">History Limit (candles)</label>
+          <input type="number" id="setting-history-limit" class="input" min="50" max="5000" step="50" value="500">
+        </div>
+
+        <div class="field">
+          <label for="setting-default-provider">Preferred Provider</label>
+          <select id="setting-default-provider" class="input">
+            <option value="mt5">MT5 Bridge (Primary)</option>
+            <option value="biquote">Biquote Feed</option>
+          </select>
+        </div>
+
+        <div class="field field--checkbox">
+          <input type="checkbox" id="setting-auto-failover" checked>
+          <label for="setting-auto-failover">Enable automatic provider failover</label>
+        </div>
+
+        <div class="field">
+          <span class="field__label">Saved Drawings</span>
+          <button type="button" class="btn btn--ghost" id="btn-reset-store">Reset Local Preferences</button>
+        </div>
+      </div>
+
+      <footer class="modal__footer">
+        <button type="submit" value="cancel" class="btn btn--ghost">Cancel</button>
+        <button type="submit" value="save" class="btn btn--primary">Save</button>
+      </footer>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,31 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+npm-debug.log*
+
+# Logs & runtime artifacts
+logs/
+*.log
+*.pid
+
+# Local databases
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Python virtualenvs (for mt5-bridge on Windows VPS)
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

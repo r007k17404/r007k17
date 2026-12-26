@@ -1,0 +1,62 @@
+/* Layer order: single predictable cascade without !important bloat */
+@layer reset, tokens, base, layout, components, utilities;
+
+@layer tokens {
+  :root {
+    color-scheme: dark;
+
+    /* Tier 1: Premium Black palette */
+    --black-0: #050507;
+    --black-1: #0b0c10;
+    --black-2: #11131a;
+    --black-3: #171a24;
+    --black-4: #1f2431;
+
+    --ink-primary: #f2f4f8;
+    --ink-secondary: #a5aec0;
+    --ink-muted: #6f788c;
+
+    --line-subtle: rgba(255, 255, 255, 0.07);
+    --line-strong: rgba(255, 255, 255, 0.14);
+
+    --accent: #3b82f6;
+    --accent-soft: rgba(59, 130, 246, 0.16);
+    --positive: #22c55e;
+    --warning: #f59e0b;
+    --danger: #ef4444;
+    --neutral: #64748b;
+
+    /* Tier 2: Typography & sizing */
+    --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    --text-xs: 0.75rem;
+    --text-sm: 0.8125rem;
+    --text-base: 0.875rem;
+    --text-lg: 1.05rem;
+
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --radius-pill: 999px;
+
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.25rem;
+
+    /* Tier 3: Layout dimensions */
+    --topbar-h: 52px;
+    --statusbar-h: 28px;
+    --rail-w: 52px;
+    --left-drawer-w: 256px;
+    --right-drawer-w: 312px;
+    --mini-cal-row-h: 20px;
+
+    /* Scrollbars */
+    --scrollbar-track: var(--black-1);
+    --scrollbar-thumb: #2b3242;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+}

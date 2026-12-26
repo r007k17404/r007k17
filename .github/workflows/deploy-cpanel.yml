@@ -1,0 +1,57 @@
+name: Deploy to cPanel
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Run smoke tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run tests
+        run: npm test
+
+  deploy:
+    name: Pull & restart on cPanel
+    needs: test
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Deploy over SSH
+        env:
+          CPANEL_SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
+          CPANEL_SSH_USER: ${{ secrets.CPANEL_SSH_USER }}
+          CPANEL_SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || '22' }}
+          CPANEL_SSH_PRIVATE_KEY: ${{ secrets.CPANEL_SSH_PRIVATE_KEY }}
+          CPANEL_APP_DIR: ${{ secrets.CPANEL_APP_DIR }}
+        run: |
+          if [ -z "$CPANEL_SSH_HOST" ] || [ -z "$CPANEL_SSH_USER" ] || [ -z "$CPANEL_SSH_PRIVATE_KEY" ] || [ -z "$CPANEL_APP_DIR" ]; then
+            echo "cPanel deploy secrets are not configured yet. Skipping SSH deploy step."
+            exit 0
+          fi
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "$CPANEL_SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "$CPANEL_SSH_PORT" "$CPANEL_SSH_HOST" >> ~/.ssh/known_hosts
+
+          ssh -i ~/.ssh/id_deploy -p "$CPANEL_SSH_PORT" "$CPANEL_SSH_USER@$CPANEL_SSH_HOST" "
+            set -e
+            cd '$CPANEL_APP_DIR'
+            git fetch origin main
+            git pull --ff-only origin main
+            mkdir -p tmp
+            touch tmp/restart.txt
+            echo 'cPanel Node.js app restarted.'
+          "

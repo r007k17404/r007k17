@@ -1,0 +1,29 @@
+{
+  "primaryProvider": "mt5",
+  "fallbackOrder": ["mt5", "biquote"],
+  "failover": {
+    "maxConsecutiveFailures": 2,
+    "cooldownMs": 30000,
+    "requestTimeoutMs": 5000
+  },
+  "providers": {
+    "mt5": {
+      "label": "MT5 Bridge (Read-Only)",
+      "enabled": true,
+      "endpointBase": "/api/mt5",
+      "pollIntervalMs": 2000
+    },
+    "biquote": {
+      "label": "Biquote Feed",
+      "enabled": true,
+      "endpointBase": "",
+      "pollIntervalMs": 3000
+    }
+  },
+  "calendar": {
+    "endpoint": "/api/calendar",
+    "timezone": "Asia/Dhaka",
+    "utcOffsetLabel": "BST UTC+6",
+    "refreshIntervalMs": 300000
+  }
+}
