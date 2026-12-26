@@ -5,6 +5,7 @@ import test from 'node:test';
 import { getPublicRuntimeConfig, ROOT_DIR } from '../server/config.js';
 import { createAppServer } from '../server/index.js';
 import { formatToBst, parseRssItems } from '../server/routes/calendar.js';
+import { mapToYahooSymbol, normalizeYahooCandles } from '../server/routes/market.js';
 import { extractMt5Subpath } from '../server/routes/mt5Proxy.js';
 import { createRateLimiter, isOriginAllowed } from '../server/utils/http.js';
 
@@ -77,6 +78,42 @@ test('parseRssItems extracts central bank feed entries', () => {
   assert.equal(items[0].source, 'Fed');
   assert.equal(items[0].impact, 'high');
   assert.equal(items[0].timeBst, '18:00');
+});
+
+test('mapToYahooSymbol maps all 53 symbols in config/markets.json', () => {
+  const markets = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'config', 'markets.json'), 'utf8'));
+  for (const sym of markets.symbols) {
+    assert.ok(mapToYahooSymbol(sym.id), `Missing Yahoo mapping for ${sym.id}`);
+  }
+  assert.equal(mapToYahooSymbol('UNKNOWN_SYMBOL'), null);
+});
+
+test('normalizeYahooCandles filters nulls and aggregates H4 candles', () => {
+  const sample = {
+    chart: {
+      result: [
+        {
+          meta: { regularMarketPrice: 1.09 },
+          timestamp: [100, 200, 300, 400],
+          indicators: {
+            quote: [
+              {
+                open: [1.0, 1.1, 1.2, 1.3],
+                high: [1.2, 1.4, 1.5, 1.6],
+                low: [0.9, 1.0, 1.1, 1.2],
+                close: [1.1, 1.2, 1.3, 1.4],
+              },
+            ],
+          },
+        },
+      ],
+    },
+  };
+  const agg = normalizeYahooCandles(sample, { limit: 10, aggregate: 2 });
+  assert.equal(agg.candles.length, 2);
+  assert.equal(agg.candles[0].high, 1.4);
+  assert.equal(agg.candles[0].close, 1.2);
+  assert.equal(agg.price, 1.09);
 });
 
 test('HTTP server serves health, runtime.js, static HTML, and blocks POST to /api/mt5/*', async () => {

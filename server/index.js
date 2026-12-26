@@ -4,6 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadConfig, renderRuntimeJs, ROOT_DIR } from './config.js';
 import { createCalendarHandler } from './routes/calendar.js';
+import { createMarketHandler } from './routes/market.js';
 import { createMt5ProxyHandler } from './routes/mt5Proxy.js';
 import {
   applyCorsHeaders,
@@ -75,6 +76,7 @@ export function createAppServer(config = loadConfig()) {
   });
   const handleMt5Proxy = createMt5ProxyHandler(config);
   const handleCalendar = createCalendarHandler(config);
+  const handleMarket = createMarketHandler();
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -145,6 +147,12 @@ export function createAppServer(config = loadConfig()) {
       // Read-only MT5 bridge proxy
       if (pathname === '/api/mt5' || pathname.startsWith('/api/mt5/')) {
         await handleMt5Proxy(req, res, urlObj);
+        return;
+      }
+
+      // Public market candles fallback (Yahoo Finance proxy, no API key required)
+      if (pathname === '/api/market/candles') {
+        await handleMarket(req, res, urlObj);
         return;
       }
 

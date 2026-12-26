@@ -225,13 +225,50 @@ async function bootstrap() {
       })
     : null;
 
-  renderChartForActiveSymbol = function drawActiveChart() {
+  let activeLoadSeq = 0;
+
+  renderChartForActiveSymbol = async function drawActiveChart() {
     if (!chart) return;
+    const seq = ++activeLoadSeq;
     const market = getSelectedMarket();
     const digits = market.digits ?? 5;
     const count = Math.min(state.historyLimit, 180);
-    const candles = generatePreviewCandles(market.id, count, digits);
     const savedDrawings = store.getDrawings(market.id);
+
+    if (els.dataModeBadge) {
+      els.dataModeBadge.textContent = 'Loading…';
+    }
+
+    // Try live public market candles (MT5/Biquote hooks take priority when configured)
+    try {
+      const url = `/api/market/candles?symbol=${encodeURIComponent(market.id)}&timeframe=${encodeURIComponent(state.prefs.timeframe)}&limit=${count}`;
+      const res = await fetch(url, { headers: { Accept: 'application/json' } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const payload = await res.json();
+      if (seq !== activeLoadSeq) return;
+      if (Array.isArray(payload.candles) && payload.candles.length > 0) {
+        chart.setData(payload.candles, { digits, drawings: savedDrawings });
+        const lastPrice = payload.price ?? payload.candles[payload.candles.length - 1].close;
+        if (lastPrice != null && els.activePrice) {
+          els.activePrice.textContent = Number(lastPrice).toFixed(digits);
+        }
+        if (els.dataModeBadge) {
+          els.dataModeBadge.textContent = `Live · ${payload.source || 'Public'}`;
+        }
+        if (els.activeProvider) {
+          els.activeProvider.textContent = `${payload.source || 'Public'}: live`;
+        }
+        if (els.providerLed) {
+          els.providerLed.className = 'led led--ok';
+        }
+        return;
+      }
+    } catch {
+      if (seq !== activeLoadSeq) return;
+    }
+
+    // Fallback to deterministic preview candles if offline
+    const candles = generatePreviewCandles(market.id, count, digits);
     chart.setData(candles, { digits, drawings: savedDrawings });
     const last = candles[candles.length - 1];
     if (last && els.activePrice) {
