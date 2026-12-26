@@ -80,16 +80,13 @@
         </section>
 
         <section class="chart-surface" aria-label="Market workspace">
-          <div class="chart-placeholder">
-            <div class="chart-placeholder__header">
-              <span class="led led--idle" id="provider-led" aria-hidden="true"></span>
-              <h2 id="stage-heading">EUR/USD · M15</h2>
-            </div>
-            <p class="chart-placeholder__sub" id="stage-status">
-              Terminal shell ready. Connect MT5 Bridge or Biquote feed to stream live candles and ticks.
-            </p>
+          <div class="chart-overlay">
+            <span class="led led--idle" id="provider-led" aria-hidden="true"></span>
+            <h2 class="chart-overlay__title" id="stage-heading">EUR/USD · M15</h2>
+            <span class="badge" id="data-mode-badge">Preview Data</span>
             <div class="provider-strip" id="provider-status-strip"></div>
           </div>
+          <canvas id="price-chart" class="chart-canvas" aria-label="Candlestick price chart"></canvas>
         </section>
       </main>
 

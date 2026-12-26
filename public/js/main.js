@@ -1,3 +1,4 @@
+import { CandleChart, generatePreviewCandles } from './chart.js';
 import { EconomicCalendarPanel } from './calendar.js';
 import { DataProviderManager } from './providers.js';
 import { store } from './store.js';
@@ -15,6 +16,8 @@ const state = {
   historyLimit: store.getHistoryLimit(runtimeConfig.historyLimit || 500),
 };
 
+let renderChartForActiveSymbol = () => {};
+
 const els = {
   appTitle: document.getElementById('app-title'),
   workspace: document.querySelector('.workspace'),
@@ -28,6 +31,9 @@ const els = {
   marketList: document.getElementById('market-list'),
   timeframeGroup: document.getElementById('timeframe-group'),
   stageHeading: document.getElementById('stage-heading'),
+  dataModeBadge: document.getElementById('data-mode-badge'),
+  chartCanvas: document.getElementById('price-chart'),
+  toolRail: document.querySelector('.rail--left'),
   providerLed: document.getElementById('provider-led'),
   providerStrip: document.getElementById('provider-status-strip'),
   historyLimitLabel: document.getElementById('history-limit-label'),
@@ -118,6 +124,7 @@ function renderMarkets() {
       state.prefs = store.savePrefs({ symbol: item.id });
       renderStageHeader();
       renderMarkets();
+      renderChartForActiveSymbol();
     });
 
     li.append(btn);
@@ -208,6 +215,48 @@ async function bootstrap() {
     endpoint: runtimeConfig.endpoints?.calendar || '/api/calendar',
   });
 
+  const chart = els.chartCanvas
+    ? new CandleChart(els.chartCanvas, {
+        timezone: runtimeConfig.timezone || 'Asia/Dhaka',
+        onDrawingsChange: (drawings) => {
+          store.saveDrawings(state.prefs.symbol, drawings);
+          renderStageHeader();
+        },
+      })
+    : null;
+
+  renderChartForActiveSymbol = function drawActiveChart() {
+    if (!chart) return;
+    const market = getSelectedMarket();
+    const digits = market.digits ?? 5;
+    const count = Math.min(state.historyLimit, 180);
+    const candles = generatePreviewCandles(market.id, count, digits);
+    const savedDrawings = store.getDrawings(market.id);
+    chart.setData(candles, { digits, drawings: savedDrawings });
+    const last = candles[candles.length - 1];
+    if (last && els.activePrice) {
+      els.activePrice.textContent = last.close.toFixed(digits);
+    }
+    if (els.dataModeBadge) {
+      els.dataModeBadge.textContent = 'Preview Data';
+    }
+  };
+
+  // Tool rail bindings
+  els.toolRail?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.rail__btn');
+    if (!btn || !chart) return;
+    const tool = btn.dataset.tool;
+    if (tool === 'clear') {
+      chart.clearDrawings();
+      return;
+    }
+    for (const item of els.toolRail.querySelectorAll('.rail__btn')) {
+      item.classList.toggle('is-active', item === btn);
+    }
+    chart.setTool(tool || 'select');
+  });
+
   // Event bindings
   els.marketSearch?.addEventListener('input', (e) => {
     state.query = e.target.value;
@@ -229,6 +278,7 @@ async function bootstrap() {
     if (!btn) return;
     state.prefs = store.savePrefs({ timeframe: btn.dataset.tf });
     renderStageHeader();
+    renderChartForActiveSymbol();
   });
 
   els.btnToggleMarkets?.addEventListener('click', () => {
@@ -271,10 +321,12 @@ async function bootstrap() {
     state.prefs = store.getPrefs();
     state.historyLimit = store.getHistoryLimit();
     renderStageHeader();
+    renderChartForActiveSymbol();
   });
 
   renderStageHeader();
   renderMarkets();
+  renderChartForActiveSymbol();
 
   await Promise.all([checkHealth(), providerManager.probeHealth(), calendarPanel.load()]);
 }
