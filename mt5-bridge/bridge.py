@@ -58,13 +58,21 @@ SYMBOL_SUFFIX = os.environ.get("MT5_SYMBOL_SUFFIX", "").strip()
 
 TIMEFRAME_MAP = {
     "M1": mt5.TIMEFRAME_M1,
+    "1M": mt5.TIMEFRAME_M1,
     "M5": mt5.TIMEFRAME_M5,
+    "5M": mt5.TIMEFRAME_M5,
     "M15": mt5.TIMEFRAME_M15,
+    "15M": mt5.TIMEFRAME_M15,
     "M30": mt5.TIMEFRAME_M30,
+    "30M": mt5.TIMEFRAME_M30,
     "H1": mt5.TIMEFRAME_H1,
+    "1H": mt5.TIMEFRAME_H1,
     "H4": mt5.TIMEFRAME_H4,
+    "4H": mt5.TIMEFRAME_H4,
     "D1": mt5.TIMEFRAME_D1,
+    "1D": mt5.TIMEFRAME_D1,
     "W1": mt5.TIMEFRAME_W1,
+    "1W": mt5.TIMEFRAME_W1,
 }
 
 
@@ -181,15 +189,23 @@ class BridgeHandler(BaseHTTPRequestHandler):
             if path in ("/health", "/status"):
                 term = mt5.terminal_info()
                 acct = mt5.account_info()
+                is_demo = bool(acct is not None and acct.trade_mode == mt5.ACCOUNT_TRADE_MODE_DEMO)
+                connected = bool(term and term.connected and acct is not None)
+                account_type = "DEMO" if is_demo else ("REAL" if acct is not None else "NOT CONFIRMED")
+                maxbars = int(term.maxbars) if (term and hasattr(term, "maxbars")) else 50000
                 self._send_json(
                     200,
                     {
-                        "status": "ok",
+                        "ok": connected,
+                        "status": "ok" if connected else "disconnected",
                         "provider": "mt5",
                         "readOnly": True,
-                        "connected": bool(term and term.connected),
+                        "connected": connected,
+                        "account_type": account_type,
                         "company": term.company if term else None,
                         "server": acct.server if acct else None,
+                        "maxbars_setting": maxbars,
+                        "message": f"Exness {account_type} confirmed ({acct.server})" if connected else "MT5 disconnected",
                         "timeUtc": datetime.now(timezone.utc).isoformat(),
                     },
                 )
@@ -211,7 +227,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 if tick is None:
                     self._send_json(503, {"error": f"No tick available for {resolved}"})
                     return
-                self._send_json(200, {"provider": "mt5", **serialize_tick(resolved, tick)})
+                self._send_json(200, {"ok": True, "provider": "mt5", **serialize_tick(resolved, tick)})
                 return
 
             if path == "/quotes":
@@ -276,6 +292,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 self._send_json(
                     200,
                     {
+                        "ok": True,
                         "provider": "mt5",
                         "source": "MT5",
                         "symbol": raw_sym.upper(),

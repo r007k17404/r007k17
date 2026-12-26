@@ -63,8 +63,11 @@ export function createMt5ProxyHandler(config) {
       return;
     }
 
-    // Map /tick -> /quote on bridge if needed
-    const upstreamPath = subpath === 'tick' ? 'quote' : subpath;
+    // Map /tick -> /quote and /connect|/disconnect -> /status safely
+    const upstreamPath =
+      subpath === 'tick' ? 'quote' :
+      (subpath === 'connect' || subpath === 'disconnect') ? 'status' :
+      subpath;
     const targetUrl = new URL(`${config.mt5BridgeUrl}/${upstreamPath}`);
     targetUrl.search = urlObj.search;
 
@@ -78,7 +81,7 @@ export function createMt5ProxyHandler(config) {
 
     try {
       const upstream = await fetch(targetUrl, {
-        method: method === 'POST' ? 'GET' : method, // connect/disconnect check health safely
+        method: method === 'POST' ? 'GET' : method,
         headers,
         signal: AbortSignal.timeout(config.mt5BridgeTimeoutMs),
       });
@@ -86,14 +89,24 @@ export function createMt5ProxyHandler(config) {
       const contentType = upstream.headers.get('content-type') || 'application/json; charset=utf-8';
       const body = method === 'HEAD' ? Buffer.alloc(0) : Buffer.from(await upstream.arrayBuffer());
 
-      // Normalize connect/disconnect response for original DataProviderManager
+      // Pass through real account_type/server/company on connect/disconnect
       if (method === 'POST' && (subpath === 'connect' || subpath === 'disconnect')) {
-        sendJson(res, 200, {
-          ok: upstream.ok,
-          connected: subpath === 'connect' && upstream.ok,
-          readOnly: true,
-          provider: 'mt5',
-        });
+        let data = {};
+        try {
+          data = JSON.parse(body.toString('utf8'));
+        } catch { /* ignore */ }
+        if (subpath === 'disconnect') {
+          sendJson(res, 200, {
+            ok: true,
+            connected: false,
+            account_type: 'NOT CONFIRMED',
+            message: 'Disconnected by user',
+            readOnly: true,
+            provider: 'mt5',
+          });
+          return;
+        }
+        sendJson(res, upstream.status, data);
         return;
       }
 
