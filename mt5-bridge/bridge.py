@@ -112,12 +112,18 @@ def to_iso_utc(epoch_sec: int | float) -> str:
 
 def serialize_tick(symbol: str, tick: Any) -> dict[str, Any]:
     t_sec = (int(tick.time_msc) / 1000.0) if getattr(tick, "time_msc", 0) else float(tick.time)
+    now_sec = datetime.now(timezone.utc).timestamp()
+    age_seconds = max(0.0, round(now_sec - t_sec, 2))
+    iso_time = to_iso_utc(t_sec)
     return {
         "symbol": symbol,
         "bid": float(tick.bid),
         "ask": float(tick.ask),
         "last": float(tick.last or tick.bid),
-        "time": to_iso_utc(t_sec),
+        "time": iso_time,
+        "provider_time": iso_time,
+        "age_seconds": age_seconds,
+        "stale": age_seconds > 120.0,
         "time_msc": int(t_sec * 1000),
     }
 
