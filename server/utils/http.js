@@ -6,17 +6,6 @@ export const SECURITY_HEADERS = Object.freeze({
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   'Cross-Origin-Opener-Policy': 'same-origin',
-  'Content-Security-Policy': [
-    "default-src 'self'",
-    "script-src 'self'",
-    "style-src 'self'",
-    "img-src 'self' data:",
-    "font-src 'self'",
-    "connect-src 'self'",
-    "frame-ancestors 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-  ].join('; '),
 });
 
 export function applySecurityHeaders(res) {
@@ -34,7 +23,7 @@ export function getClientIp(req) {
 }
 
 export function isOriginAllowed(origin, allowedOrigins = []) {
-  if (!origin) return true; // same-origin / non-browser requests
+  if (!origin) return true;
   if (allowedOrigins.includes('*')) return true;
   return allowedOrigins.includes(origin);
 }
@@ -42,14 +31,11 @@ export function isOriginAllowed(origin, allowedOrigins = []) {
 export function applyCorsHeaders(req, res, allowedOrigins = []) {
   const origin = req.headers.origin;
   if (!origin) return true;
-
-  if (!isOriginAllowed(origin, allowedOrigins)) {
-    return false;
-  }
+  if (!isOriginAllowed(origin, allowedOrigins)) return false;
 
   res.setHeader('Access-Control-Allow-Origin', origin);
   res.setHeader('Vary', 'Origin');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept');
   res.setHeader('Access-Control-Max-Age', '600');
   return true;
@@ -75,7 +61,35 @@ export function sendText(res, statusCode, text, contentType = 'text/plain; chars
   res.end(text);
 }
 
-export function createRateLimiter({ windowMs = 60_000, maxRequests = 120 } = {}) {
+export function readJsonBody(req, maxBytes = 1_000_000) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        reject(new Error('Request body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (!chunks.length) {
+        resolve({});
+        return;
+      }
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch {
+        reject(new Error('Invalid JSON body'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+export function createRateLimiter({ windowMs = 60_000, maxRequests = 600 } = {}) {
   const buckets = new Map();
 
   function cleanup(now) {
@@ -95,15 +109,12 @@ export function createRateLimiter({ windowMs = 60_000, maxRequests = 120 } = {})
     }
 
     entry.count += 1;
-    const remaining = Math.max(0, maxRequests - entry.count);
-    const retryAfterSec = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
-
     return {
       allowed: entry.count <= maxRequests,
-      remaining,
+      remaining: Math.max(0, maxRequests - entry.count),
       limit: maxRequests,
       resetAt: entry.resetAt,
-      retryAfterSec,
+      retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
     };
   };
 }

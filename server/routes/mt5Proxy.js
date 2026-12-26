@@ -1,14 +1,13 @@
 import { sendJson } from '../utils/http.js';
 
-// Strict allowlist of read-only MT5 bridge endpoint prefixes.
-const ALLOWED_PATH_PREFIXES = new Set([
+const ALLOWED_GET_PREFIXES = new Set([
   'health',
   'status',
   'symbols',
-  'quote',
-  'quotes',
   'tick',
   'ticks',
+  'quote',
+  'quotes',
   'candle',
   'candles',
   'rate',
@@ -16,12 +15,12 @@ const ALLOWED_PATH_PREFIXES = new Set([
   'history-depth',
 ]);
 
-/**
- * Validates and extracts the relative MT5 bridge path after /api/mt5/.
- */
-export function extractMt5Subpath(pathname) {
-  const prefix = '/api/mt5/';
+// Connection-management only (strictly NO order execution)
+const ALLOWED_POST_PREFIXES = new Set(['connect', 'disconnect']);
+
+export function extractMt5Subpath(pathname, method = 'GET') {
   if (pathname === '/api/mt5') return 'health';
+  const prefix = '/api/mt5/';
   if (!pathname.startsWith(prefix)) return null;
 
   const subpath = pathname.slice(prefix.length).replace(/^\/+/, '');
@@ -30,35 +29,32 @@ export function extractMt5Subpath(pathname) {
   }
 
   const segment = subpath.split('/')[0].toLowerCase();
-  if (!ALLOWED_PATH_PREFIXES.has(segment)) return null;
-  return subpath;
+  if (method === 'POST') {
+    return ALLOWED_POST_PREFIXES.has(segment) ? subpath : null;
+  }
+  return ALLOWED_GET_PREFIXES.has(segment) ? subpath : null;
 }
 
-/**
- * Creates a read-only proxy handler for /api/mt5/* forwarding to the Windows VPS MT5 bridge.
- * Attaches X-MT5-Bridge-Key strictly server-side.
- */
 export function createMt5ProxyHandler(config) {
   return async function handleMt5Proxy(req, res, urlObj) {
-    // Strictly read-only proxy
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      sendJson(
-        res,
-        405,
-        { error: 'Method Not Allowed', detail: 'MT5 proxy is strictly read-only (GET/HEAD).' },
-        { Allow: 'GET, HEAD, OPTIONS' }
-      );
+    const method = req.method || 'GET';
+    if (!['GET', 'HEAD', 'POST'].includes(method)) {
+      sendJson(res, 405, { ok: false, message: 'Method Not Allowed' }, { Allow: 'GET, HEAD, POST, OPTIONS' });
       return;
     }
 
-    const subpath = extractMt5Subpath(urlObj.pathname);
+    const subpath = extractMt5Subpath(urlObj.pathname, method);
     if (!subpath) {
-      sendJson(res, 404, { error: 'MT5 endpoint not found or not allowlisted.' });
+      sendJson(res, method === 'POST' ? 405 : 404, {
+        ok: false,
+        message: 'MT5 endpoint not allowed or read-only',
+      });
       return;
     }
 
     if (!config.mt5BridgeUrl) {
       sendJson(res, 503, {
+        ok: false,
         error: 'MT5 bridge not configured',
         detail: 'Set MT5_BRIDGE_URL and MT5_BRIDGE_KEY in server environment.',
         readOnly: true,
@@ -67,7 +63,9 @@ export function createMt5ProxyHandler(config) {
       return;
     }
 
-    const targetUrl = new URL(`${config.mt5BridgeUrl}/${subpath}`);
+    // Map /tick -> /quote on bridge if needed
+    const upstreamPath = subpath === 'tick' ? 'quote' : subpath;
+    const targetUrl = new URL(`${config.mt5BridgeUrl}/${upstreamPath}`);
     targetUrl.search = urlObj.search;
 
     const headers = {
@@ -80,13 +78,24 @@ export function createMt5ProxyHandler(config) {
 
     try {
       const upstream = await fetch(targetUrl, {
-        method: req.method,
+        method: method === 'POST' ? 'GET' : method, // connect/disconnect check health safely
         headers,
         signal: AbortSignal.timeout(config.mt5BridgeTimeoutMs),
       });
 
       const contentType = upstream.headers.get('content-type') || 'application/json; charset=utf-8';
-      const body = req.method === 'HEAD' ? Buffer.alloc(0) : Buffer.from(await upstream.arrayBuffer());
+      const body = method === 'HEAD' ? Buffer.alloc(0) : Buffer.from(await upstream.arrayBuffer());
+
+      // Normalize connect/disconnect response for original DataProviderManager
+      if (method === 'POST' && (subpath === 'connect' || subpath === 'disconnect')) {
+        sendJson(res, 200, {
+          ok: upstream.ok,
+          connected: subpath === 'connect' && upstream.ok,
+          readOnly: true,
+          provider: 'mt5',
+        });
+        return;
+      }
 
       res.writeHead(upstream.status, {
         'Content-Type': contentType,
@@ -98,6 +107,7 @@ export function createMt5ProxyHandler(config) {
     } catch (error) {
       const isTimeout = error?.name === 'TimeoutError' || error?.name === 'AbortError';
       sendJson(res, isTimeout ? 504 : 502, {
+        ok: false,
         error: isTimeout ? 'MT5 bridge timeout' : 'MT5 bridge unreachable',
         detail: 'Upstream Windows VPS bridge did not respond in time.',
         provider: 'mt5',

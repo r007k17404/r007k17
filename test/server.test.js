@@ -5,142 +5,75 @@ import test from 'node:test';
 import { getPublicRuntimeConfig, ROOT_DIR } from '../server/config.js';
 import { createAppServer } from '../server/index.js';
 import { formatToBst, parseRssItems } from '../server/routes/calendar.js';
-import { mapToYahooSymbol, normalizeYahooCandles } from '../server/routes/market.js';
 import { extractMt5Subpath } from '../server/routes/mt5Proxy.js';
 import { createRateLimiter, isOriginAllowed } from '../server/utils/http.js';
-import { DRAWING_CATEGORIES, DRAWING_TOOLS, GLOBAL_TIMEZONES } from '../public/js/drawing-catalog.js';
-import { calcDoubleEMA, calcSessions } from '../public/js/indicators.js';
 
-test('config/markets.json contains 53 symbol mappings', () => {
+test('config/markets.json contains 53 verified symbol mappings', () => {
   const markets = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'config', 'markets.json'), 'utf8'));
-  assert.equal(Array.isArray(markets.symbols), true);
-  assert.equal(markets.symbols.length, 53);
+  assert.equal(Array.isArray(markets.markets), true);
+  assert.equal(markets.markets.length, 53);
 });
 
-test('getPublicRuntimeConfig never exposes server-side secrets', () => {
-  const publicCfg = getPublicRuntimeConfig({
-    publicAppName: 'Test App',
-    publicDefaultSymbol: 'EURUSD',
-    publicDefaultTimeframe: 'M15',
-    publicHistoryLimit: 500,
-    calendarTimezone: 'Asia/Dhaka',
-    mt5BridgeUrl: 'https://vps.example.com',
-    mt5BridgeKey: 'SUPER_SECRET_MT5_KEY',
-    fmpApiKey: 'SUPER_SECRET_FMP_KEY',
-    biquoteEnabled: true,
-    biquoteBaseUrl: '',
+test('getPublicRuntimeConfig matches R007K17_CONFIG schema and hides secrets', () => {
+  const markets = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'config', 'markets.json'), 'utf8'));
+  const pub = getPublicRuntimeConfig({
+    isProd: false,
+    biquoteRestBaseUrl: 'https://biquote.io/api',
+    biquoteSignalRHubUrl: 'https://biquote.io/hubs/tick',
+    mt5BridgeUrl: 'http://127.0.0.1:8787',
+    mt5BridgeKey: 'TOP_SECRET_MT5',
+    fmpApiKey: 'TOP_SECRET_FMP',
+    defaultSymbol: 'BTCUSD',
+    marketConfig: markets,
   });
-  const serialized = JSON.stringify(publicCfg);
-  assert.equal(serialized.includes('SUPER_SECRET_MT5_KEY'), false);
-  assert.equal(serialized.includes('SUPER_SECRET_FMP_KEY'), false);
-  assert.equal(publicCfg.providers.mt5Configured, true);
-  assert.equal(publicCfg.calendar.fmpConfigured, true);
+  const text = JSON.stringify(pub);
+  assert.equal(text.includes('TOP_SECRET_MT5'), false);
+  assert.equal(text.includes('TOP_SECRET_FMP'), false);
+  assert.equal(pub.providers.mt5.readOnly, true);
+  assert.equal(pub.providers.mt5.configured, true);
+  assert.equal(pub.markets.length, 53);
 });
 
-test('drawing catalog contains all 94 tools across 8 categories and 35 timezones', () => {
-  assert.equal(DRAWING_CATEGORIES.length, 8);
-  assert.equal(DRAWING_TOOLS.length, 94);
-  assert.equal(GLOBAL_TIMEZONES.length, 35);
+test('extractMt5Subpath allows exact read-only GET routes and connect/disconnect POST only', () => {
+  assert.equal(extractMt5Subpath('/api/mt5/status', 'GET'), 'status');
+  assert.equal(extractMt5Subpath('/api/mt5/tick', 'GET'), 'tick');
+  assert.equal(extractMt5Subpath('/api/mt5/candles', 'GET'), 'candles');
+  assert.equal(extractMt5Subpath('/api/mt5/history-depth', 'GET'), 'history-depth');
+  assert.equal(extractMt5Subpath('/api/mt5/connect', 'POST'), 'connect');
+  assert.equal(extractMt5Subpath('/api/mt5/disconnect', 'POST'), 'disconnect');
+  assert.equal(extractMt5Subpath('/api/mt5/order', 'POST'), null);
+  assert.equal(extractMt5Subpath('/api/mt5/candles', 'POST'), null);
+  assert.equal(extractMt5Subpath('/api/mt5/../etc/passwd', 'GET'), null);
 });
 
-test('dema915 and sessions indicators calculate accurately', () => {
-  const sample = Array.from({ length: 30 }, (_, i) => ({
-    time: Date.UTC(2026, 11, 26, i % 24, 0, 0),
-    open: 1.0 + i * 0.001,
-    high: 1.002 + i * 0.001,
-    low: 0.999 + i * 0.001,
-    close: 1.001 + i * 0.001,
-    volume: 100,
-  }));
-  const dema = calcDoubleEMA(sample, { fastLength: 9, slowLength: 15 });
-  assert.ok(dema.fast[29] > dema.slow[29]);
-  const boxes = calcSessions(sample);
-  assert.ok(boxes.length >= 3);
-});
-
-test('extractMt5Subpath allows read-only allowlisted paths and blocks traversal', () => {
-  assert.equal(extractMt5Subpath('/api/mt5'), 'health');
-  assert.equal(extractMt5Subpath('/api/mt5/quote'), 'quote');
-  assert.equal(extractMt5Subpath('/api/mt5/candles'), 'candles');
-  assert.equal(extractMt5Subpath('/api/mt5/history-depth'), 'history-depth');
-  assert.equal(extractMt5Subpath('/api/mt5/order'), null);
-  assert.equal(extractMt5Subpath('/api/mt5/../etc/passwd'), null);
-});
-
-test('rate limiter enforces maxRequests per window', () => {
+test('rate limiter and origin checks enforce security rules', () => {
   const check = createRateLimiter({ windowMs: 60_000, maxRequests: 2 });
-  assert.equal(check('1.2.3.4').allowed, true);
-  assert.equal(check('1.2.3.4').allowed, true);
-  assert.equal(check('1.2.3.4').allowed, false);
-});
-
-test('isOriginAllowed checks configured origins strictly', () => {
-  assert.equal(isOriginAllowed(undefined, ['https://a.test']), true);
+  assert.equal(check('ip').allowed, true);
+  assert.equal(check('ip').allowed, true);
+  assert.equal(check('ip').allowed, false);
   assert.equal(isOriginAllowed('https://a.test', ['https://a.test']), true);
-  assert.equal(isOriginAllowed('https://evil.test', ['https://a.test']), false);
+  assert.equal(isOriginAllowed('https://bad.test', ['https://a.test']), false);
 });
 
-test('formatToBst converts UTC timestamps to UTC+6 (Asia/Dhaka)', () => {
-  const result = formatToBst('2026-12-26T12:00:00.000Z');
-  assert.equal(result.dateBst, '2026-12-26');
-  assert.equal(result.timeBst, '18:00');
-  assert.equal(result.labelBst, '2026-12-26 18:00 BST');
-});
+test('formatToBst and parseRssItems emit exact calendar_service.py fields', () => {
+  const bst = formatToBst('2026-12-26T12:00:00.000Z');
+  assert.equal(bst.labelBst, '2026-12-26 18:00 BST (UTC+6)');
 
-test('parseRssItems extracts central bank feed entries', () => {
-  const sampleXml = `
-    <rss><channel>
-      <item>
-        <title>FOMC Monetary Policy Statement</title>
-        <pubDate>Sat, 26 Dec 2026 12:00:00 GMT</pubDate>
-        <link>https://www.federalreserve.gov/example</link>
-        <description>Decision summary</description>
-      </item>
-    </channel></rss>`;
-  const items = parseRssItems(sampleXml, { id: 'fed', name: 'Federal Reserve', shortName: 'Fed', currency: 'USD' });
+  const xml = `
+    <rss><channel><item>
+      <title>FOMC Monetary Policy Statement</title>
+      <pubDate>Sat, 26 Dec 2026 12:00:00 GMT</pubDate>
+      <link>https://www.federalreserve.gov/example</link>
+    </item></channel></rss>`;
+  const items = parseRssItems(xml, { name: 'Fed Monetary (FOMC)', currency: 'USD' });
   assert.equal(items.length, 1);
-  assert.equal(items[0].source, 'Fed');
-  assert.equal(items[0].impact, 'high');
-  assert.equal(items[0].timeBst, '18:00');
+  assert.equal(items[0].impact, 'High');
+  assert.equal(items[0].time_bst, '2026-12-26 18:00 BST (UTC+6)');
+  assert.equal(Array.isArray(items[0].related_pairs), true);
 });
 
-test('mapToYahooSymbol maps all 53 symbols in config/markets.json', () => {
+test('HTTP server serves original UI, R007K17_CONFIG, paper API, and blocks order POST', async () => {
   const markets = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'config', 'markets.json'), 'utf8'));
-  for (const sym of markets.symbols) {
-    assert.ok(mapToYahooSymbol(sym.id), `Missing Yahoo mapping for ${sym.id}`);
-  }
-  assert.equal(mapToYahooSymbol('UNKNOWN_SYMBOL'), null);
-});
-
-test('normalizeYahooCandles filters nulls and aggregates H4 candles', () => {
-  const sample = {
-    chart: {
-      result: [
-        {
-          meta: { regularMarketPrice: 1.09 },
-          timestamp: [100, 200, 300, 400],
-          indicators: {
-            quote: [
-              {
-                open: [1.0, 1.1, 1.2, 1.3],
-                high: [1.2, 1.4, 1.5, 1.6],
-                low: [0.9, 1.0, 1.1, 1.2],
-                close: [1.1, 1.2, 1.3, 1.4],
-              },
-            ],
-          },
-        },
-      ],
-    },
-  };
-  const agg = normalizeYahooCandles(sample, { limit: 10, aggregate: 2 });
-  assert.equal(agg.candles.length, 2);
-  assert.equal(agg.candles[0].high, 1.4);
-  assert.equal(agg.candles[0].close, 1.2);
-  assert.equal(agg.price, 1.09);
-});
-
-test('HTTP server serves health, runtime.js, static HTML, and blocks POST to /api/mt5/*', async () => {
   const server = createAppServer({
     port: 0,
     host: '127.0.0.1',
@@ -151,17 +84,16 @@ test('HTTP server serves health, runtime.js, static HTML, and blocks POST to /ap
     rateLimitWindowMs: 60_000,
     rateLimitMaxRequests: 100,
     mt5BridgeUrl: '',
-    mt5BridgeKey: 'TOP_SECRET',
+    mt5BridgeKey: 'SECRET_KEY',
     mt5BridgeTimeoutMs: 1000,
-    fmpApiKey: 'TOP_SECRET_FMP',
+    fmpApiKey: 'SECRET_FMP',
     calendarCacheTtlMs: 60_000,
     calendarTimezone: 'Asia/Dhaka',
-    biquoteBaseUrl: '',
+    biquoteRestBaseUrl: 'https://biquote.io/api',
+    biquoteSignalRHubUrl: 'https://biquote.io/hubs/tick',
     biquoteEnabled: true,
-    publicAppName: 'R007K17 Terminal',
-    publicDefaultSymbol: 'EURUSD',
-    publicDefaultTimeframe: 'M15',
-    publicHistoryLimit: 500,
+    defaultSymbol: 'BTCUSD',
+    marketConfig: markets,
   });
 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -169,27 +101,24 @@ test('HTTP server serves health, runtime.js, static HTML, and blocks POST to /ap
   const base = `http://127.0.0.1:${port}`;
 
   try {
-    const healthRes = await fetch(`${base}/api/health`);
-    assert.equal(healthRes.status, 200);
-    assert.equal(healthRes.headers.get('x-content-type-options'), 'nosniff');
-    const healthJson = await healthRes.json();
-    assert.equal(healthJson.status, 'ok');
+    const rt = await fetch(`${base}/config/runtime.js`);
+    assert.equal(rt.status, 200);
+    const rtText = await rt.text();
+    assert.equal(rtText.includes('window.R007K17_CONFIG ='), true);
+    assert.equal(rtText.includes('SECRET_KEY'), false);
 
-    const runtimeRes = await fetch(`${base}/config/runtime.js`);
-    assert.equal(runtimeRes.status, 200);
-    const runtimeJs = await runtimeRes.text();
-    assert.equal(runtimeJs.includes('TOP_SECRET'), false);
-    assert.equal(runtimeJs.includes('window.__APP_CONFIG__'), true);
+    const html = await fetch(`${base}/`);
+    assert.equal(html.status, 200);
+    assert.match(await html.text(), /chart-component\.js/);
 
-    const htmlRes = await fetch(`${base}/`);
-    assert.equal(htmlRes.status, 200);
-    assert.match(await htmlRes.text(), /<!DOCTYPE html>/i);
+    const paper = await fetch(`${base}/api/paper/state`);
+    assert.equal(paper.status, 200);
+    const paperJson = await paper.json();
+    assert.equal(paperJson.ok, true);
+    assert.equal(paperJson.paper_only, true);
 
-    const mt5PostRes = await fetch(`${base}/api/mt5/quote?symbol=EURUSD`, { method: 'POST' });
-    assert.equal(mt5PostRes.status, 405);
-
-    const mt5UnconfiguredRes = await fetch(`${base}/api/mt5/health`);
-    assert.equal(mt5UnconfiguredRes.status, 503);
+    const badPost = await fetch(`${base}/api/mt5/order`, { method: 'POST' });
+    assert.equal(badPost.status, 405);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

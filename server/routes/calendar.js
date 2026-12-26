@@ -1,66 +1,78 @@
 import { sendJson } from '../utils/http.js';
 
-const BST_OFFSET_LABEL = 'BST (UTC+6)';
 const BST_TIMEZONE = 'Asia/Dhaka';
+const FF_MIRROR_ENABLED = false;
 
-const CENTRAL_BANK_FEEDS = Object.freeze([
-  {
-    id: 'fed',
-    name: 'Federal Reserve',
-    shortName: 'Fed',
-    currency: 'USD',
-    url: 'https://www.federalreserve.gov/feeds/press_all.xml',
-  },
-  {
-    id: 'boe',
-    name: 'Bank of England',
-    shortName: 'BoE',
-    currency: 'GBP',
-    url: 'https://www.bankofengland.co.uk/rss/news',
-  },
-  {
-    id: 'boj',
-    name: 'Bank of Japan',
-    shortName: 'BoJ',
-    currency: 'JPY',
-    url: 'https://www.boj.or.jp/en/rss/whatsnew.xml',
-  },
+const OFFICIAL_RSS_FEEDS = Object.freeze([
+  { name: 'Fed Press Releases', currency: 'USD', url: 'https://www.federalreserve.gov/feeds/press_all.xml' },
+  { name: 'Fed Monetary (FOMC)', currency: 'USD', url: 'https://www.federalreserve.gov/feeds/press_monetary.xml' },
+  { name: 'Bank of England News', currency: 'GBP', url: 'https://www.bankofengland.co.uk/rss/news' },
+  { name: "Bank of Japan What's New", currency: 'JPY', url: 'https://www.boj.or.jp/en/rss/whatsnew.xml' },
 ]);
 
-/**
- * Formats an ISO or Date value into BST (UTC+6 / Asia/Dhaka) display fields.
- */
+const CURRENCY_PAIRS_MAP = Object.freeze({
+  USD: ['XAUUSD', 'XAGUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'US30', 'NASDAQ', 'SPX500', 'BTCUSD'],
+  EUR: ['EURUSD', 'EURGBP', 'EURJPY', 'XAUUSD'],
+  GBP: ['GBPUSD', 'EURGBP', 'GBPJPY', 'GBPAUD'],
+  JPY: ['USDJPY', 'EURJPY', 'GBPJPY', 'CADJPY', 'JP225'],
+  AUD: ['AUDUSD', 'GBPAUD', 'AUDCHF'],
+  CAD: ['USDCAD', 'CADJPY', 'OIL', 'WTI'],
+  CHF: ['USDCHF', 'AUDCHF'],
+  CNY: ['XAUUSD', 'JP225', 'OIL'],
+  NZD: ['NZDUSD'],
+});
+
+const HIGH_KEYWORDS = [
+  'fomc', 'monetary policy', 'interest rate', 'rate decision', 'cpi', 'inflation',
+  'nfp', 'nonfarm', 'payroll', 'pce', 'gdp', 'powell', 'bank rate', 'policy statement',
+];
+const MED_KEYWORDS = [
+  'minutes', 'speech', 'pmi', 'retail sales', 'ppi', 'employment', 'bond', 'auction', 'schedule', 'report',
+];
+
+function toIsoUtc(date) {
+  if (!date || Number.isNaN(date.getTime())) return null;
+  return date.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
 export function formatToBst(input, timeZone = BST_TIMEZONE) {
   const date = input instanceof Date ? input : new Date(input);
-  if (Number.isNaN(date.getTime())) {
-    return { iso: null, dateBst: null, timeBst: null, labelBst: 'TBD' };
-  }
+  if (Number.isNaN(date.getTime())) return { iso: null, dateBst: null, timeBst: null, labelBst: '—' };
 
-  const dateFmt = new Intl.DateTimeFormat('en-CA', {
+  const dateBst = new Intl.DateTimeFormat('en-CA', {
     timeZone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  });
-  const timeFmt = new Intl.DateTimeFormat('en-GB', {
+  }).format(date);
+
+  const timeBst = new Intl.DateTimeFormat('en-GB', {
     timeZone,
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
-  });
-
-  const dateBst = dateFmt.format(date);
-  const timeBst = timeFmt.format(date);
+  }).format(date);
 
   return {
-    iso: date.toISOString(),
+    iso: toIsoUtc(date),
     dateBst,
     timeBst,
-    labelBst: `${dateBst} ${timeBst} BST`,
+    labelBst: `${dateBst} ${timeBst} BST (UTC+6)`,
   };
 }
 
-function decodeXmlEntities(text = '') {
+function normalizeImpact(rawImpact, title = '') {
+  const s = String(rawImpact || '').trim().toLowerCase();
+  if (['high', '3', 'red'].includes(s)) return 'High';
+  if (['medium', 'med', 'moderate', '2', 'orange'].includes(s)) return 'Medium';
+  if (['low', '1', 'yellow'].includes(s)) return 'Low';
+  const low = title.toLowerCase();
+  if (HIGH_KEYWORDS.some((k) => low.includes(k))) return 'High';
+  if (MED_KEYWORDS.some((k) => low.includes(k))) return 'Medium';
+  return 'Low';
+}
+
+function decodeXml(text = '') {
   return text
     .replaceAll('&amp;', '&')
     .replaceAll('&lt;', '<')
@@ -73,85 +85,71 @@ function decodeXmlEntities(text = '') {
 }
 
 function extractTag(block, tagName) {
-  const regex = new RegExp(`<${tagName}[^>]*>([\\s\\S]*?)<\\/${tagName}>`, 'i');
-  const match = block.match(regex);
-  return match ? decodeXmlEntities(match[1]) : '';
+  const m = block.match(new RegExp(`<${tagName}[^>]*>([\\s\\S]*?)<\\/${tagName}>`, 'i'));
+  return m ? decodeXml(m[1]) : '';
 }
 
-/**
- * Lightweight RSS/Atom item parser (no external XML dependency).
- */
-export function parseRssItems(xml, feedMeta, limit = 8) {
+export function parseRssItems(xml, feedMeta, limit = 15) {
   const items = [];
-  const itemMatches = xml.match(/<(item|entry)\b[\s\S]*?<\/\1>/gi) || [];
-
-  for (const rawItem of itemMatches.slice(0, limit)) {
-    const title = extractTag(rawItem, 'title');
+  const blocks = xml.match(/<(item|entry)\b[\s\S]*?<\/\1>/gi) || [];
+  for (const raw of blocks.slice(0, limit)) {
+    const title = extractTag(raw, 'title');
     if (!title) continue;
-
-    const pubDate =
-      extractTag(rawItem, 'pubDate') ||
-      extractTag(rawItem, 'dc:date') ||
-      extractTag(rawItem, 'updated') ||
-      extractTag(rawItem, 'published');
-
-    const linkMatch = rawItem.match(/<link[^>]+href=["']([^"']+)["']/i);
-    const link = extractTag(rawItem, 'link') || (linkMatch ? linkMatch[1] : '');
-    const description = extractTag(rawItem, 'description') || extractTag(rawItem, 'summary');
-
-    const impact = /rate|inflation|cpi|fomc|monetary|policy|statement|mpc|decision|minutes/i.test(title)
-      ? 'high'
-      : 'medium';
-
+    const pubRaw =
+      extractTag(raw, 'pubDate') ||
+      extractTag(raw, 'dc:date') ||
+      extractTag(raw, 'updated') ||
+      extractTag(raw, 'published');
+    const linkMatch = raw.match(/<link[^>]+href=["']([^"']+)["']/i);
+    const link = extractTag(raw, 'link') || (linkMatch ? linkMatch[1] : '');
+    const bst = formatToBst(pubRaw);
+    const ccy = feedMeta.currency || 'USD';
     items.push({
-      id: `${feedMeta.id}-${items.length}-${Buffer.from(title).toString('base64url').slice(0, 12)}`,
-      source: feedMeta.shortName,
-      sourceName: feedMeta.name,
-      kind: 'rss',
-      currency: feedMeta.currency,
+      id: `rss:${ccy}:${title.toLowerCase().slice(0, 80)}:${bst.iso || ''}`,
+      kind: 'official_release',
+      event: title,
       title,
-      description: description.slice(0, 220),
+      currency: ccy,
+      related_pairs: CURRENCY_PAIRS_MAP[ccy] || [],
+      impact: normalizeImpact('', title),
+      time_utc: bst.iso,
+      time_bst: bst.labelBst,
+      previous: '—',
+      forecast: '—',
+      actual: 'Released',
+      source: feedMeta.name || feedMeta.shortName || 'Official RSS',
       url: link || null,
-      impact,
-      ...formatToBst(pubDate),
     });
   }
-
   return items;
 }
 
-async function fetchCentralBankFeed(feedMeta, timeoutMs = 6000) {
+async function fetchRss(feedMeta) {
   try {
     const res = await fetch(feedMeta.url, {
-      headers: { Accept: 'application/rss+xml, application/xml, text/xml' },
-      signal: AbortSignal.timeout(timeoutMs),
+      headers: { Accept: 'application/xml,text/xml,*/*', 'User-Agent': 'R007K17-Terminal/1.0' },
+      signal: AbortSignal.timeout(8000),
     });
-    if (!res.ok) {
-      return { id: feedMeta.id, status: 'error', error: `HTTP ${res.status}`, items: [] };
-    }
+    if (!res.ok) return { ok: false, name: feedMeta.name, error: `HTTP ${res.status}`, items: [] };
     const xml = await res.text();
-    const items = parseRssItems(xml, feedMeta);
-    return { id: feedMeta.id, status: 'ok', count: items.length, items };
-  } catch {
-    return { id: feedMeta.id, status: 'offline', error: 'Feed unreachable', items: [] };
+    return { ok: true, name: feedMeta.name, error: null, items: parseRssItems(xml, feedMeta) };
+  } catch (err) {
+    return { ok: false, name: feedMeta.name, error: `${feedMeta.name}: ${err?.message || 'unreachable'}`, items: [] };
   }
 }
 
-async function fetchFmpCalendar(config) {
+async function fetchFmp(config) {
   if (!config.fmpApiKey) {
     return {
-      id: 'fmp',
-      status: 'unconfigured',
-      detail: 'Set FMP_API_KEY in server environment to enable live macro releases.',
+      configured: false,
+      status: 'UNCONFIGURED',
+      error: 'FMP_API_KEY is not set in backend environment. Set it to load scheduled economic calendar events (no fake events shown).',
       items: [],
     };
   }
-
   const now = new Date();
-  const from = formatToBst(now, config.calendarTimezone).dateBst;
-  const future = new Date(now.getTime() + 7 * 86_400_000);
-  const to = formatToBst(future, config.calendarTimezone).dateBst;
-
+  const from = formatToBst(new Date(now.getTime() - 86_400_000), config.calendarTimezone).dateBst;
+  const to = formatToBst(new Date(now.getTime() + 14 * 86_400_000), config.calendarTimezone).dateBst;
   const url = new URL('https://financialmodelingprep.com/api/v3/economic_calendar');
   url.searchParams.set('from', from);
   url.searchParams.set('to', to);
@@ -159,81 +157,121 @@ async function fetchFmpCalendar(config) {
 
   try {
     const res = await fetch(url, {
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(6000),
+      headers: { Accept: 'application/json', 'User-Agent': 'R007K17-Terminal/1.0' },
+      signal: AbortSignal.timeout(10_000),
     });
-    if (!res.ok) {
-      return { id: 'fmp', status: 'error', error: `HTTP ${res.status}`, items: [] };
-    }
-
+    if (!res.ok) return { configured: true, status: 'ERROR', error: `HTTP ${res.status}`, items: [] };
     const data = await res.json();
-    if (!Array.isArray(data)) {
-      return { id: 'fmp', status: 'error', error: 'Unexpected payload', items: [] };
+    if (!Array.isArray(data)) return { configured: true, status: 'ERROR', error: 'Unexpected FMP payload', items: [] };
+
+    const items = [];
+    for (const row of data.slice(0, 200)) {
+      const name = String(row?.event || '').trim();
+      if (!name) continue;
+      const ccy = String(row?.currency || '').trim().toUpperCase();
+      const bst = formatToBst(row?.date, config.calendarTimezone);
+      items.push({
+        id: `fmp:${ccy}:${name.toLowerCase()}:${bst.iso || ''}`,
+        kind: 'economic_event',
+        event: name,
+        title: name,
+        currency: ccy || '—',
+        related_pairs: CURRENCY_PAIRS_MAP[ccy] || [],
+        impact: normalizeImpact(row?.impact, name),
+        time_utc: bst.iso,
+        time_bst: bst.labelBst,
+        previous: row?.previous == null || row.previous === '' ? '—' : String(row.previous),
+        forecast: row?.estimate == null || row.estimate === '' ? '—' : String(row.estimate),
+        actual: row?.actual == null || row.actual === '' ? 'Pending' : String(row.actual),
+        source: 'FMP Economic Calendar',
+        url: null,
+      });
     }
-
-    const items = data.slice(0, 60).map((row, idx) => ({
-      id: `fmp-${idx}-${row.currency || 'ALL'}`,
-      source: 'FMP',
-      sourceName: 'Financial Modeling Prep',
-      kind: 'macro',
-      currency: String(row.currency || 'ALL').toUpperCase(),
-      title: String(row.event || 'Economic Release'),
-      impact: String(row.impact || 'low').toLowerCase(),
-      actual: row.actual ?? null,
-      estimate: row.estimate ?? null,
-      previous: row.previous ?? null,
-      ...formatToBst(row.date, config.calendarTimezone),
-    }));
-
-    return { id: 'fmp', status: 'ok', count: items.length, items };
-  } catch {
-    return { id: 'fmp', status: 'offline', error: 'FMP unreachable', items: [] };
+    return { configured: true, status: 'LIVE', error: null, items };
+  } catch (err) {
+    return { configured: true, status: 'ERROR', error: err?.message || 'FMP request failed', items: [] };
   }
 }
 
-export function createCalendarHandler(config) {
+export function createCalendarService(config) {
   let cache = null;
 
-  return async function handleCalendar(req, res, urlObj) {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      sendJson(res, 405, { error: 'Method Not Allowed' }, { Allow: 'GET, HEAD, OPTIONS' });
-      return;
-    }
-
-    const forceRefresh = urlObj.searchParams.get('refresh') === '1';
+  async function getCalendar({ forceRefresh = false } = {}) {
     const now = Date.now();
-
-    if (!forceRefresh && cache && now - cache.fetchedAt < config.calendarCacheTtlMs) {
-      sendJson(res, 200, { ...cache.payload, cached: true });
-      return;
+    if (!forceRefresh && cache && now - cache.at < config.calendarCacheTtlMs) {
+      return { ...cache.payload, cached: true };
     }
 
-    const [fmpResult, ...rssResults] = await Promise.all([
-      fetchFmpCalendar(config),
-      ...CENTRAL_BANK_FEEDS.map((feed) => fetchCentralBankFeed(feed)),
+    const [fmpRes, ...rssRes] = await Promise.all([
+      fetchFmp(config),
+      ...OFFICIAL_RSS_FEEDS.map(fetchRss),
     ]);
 
-    const events = [...fmpResult.items, ...rssResults.flatMap((r) => r.items)].sort((a, b) => {
-      const ta = a.iso ? Date.parse(a.iso) : 0;
-      const tb = b.iso ? Date.parse(b.iso) : 0;
-      return tb - ta;
-    });
+    const seen = new Set();
+    const combined = [];
+    for (const item of [...fmpRes.items, ...rssRes.flatMap((r) => r.items)]) {
+      const key = `${item.currency}|${(item.event || '').toLowerCase()}|${(item.time_utc || '').slice(0, 16)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      combined.push(item);
+    }
+    combined.sort((a, b) => (b.time_utc || '').localeCompare(a.time_utc || ''));
+
+    const nowBst = formatToBst(new Date(now), config.calendarTimezone);
+    const upcomingHigh = fmpRes.items
+      .filter((e) => e.impact === 'High' && (e.time_utc || '') > (nowBst.iso || ''))
+      .sort((a, b) => (a.time_utc || '').localeCompare(b.time_utc || ''));
+
+    const sourcesOk = rssRes.filter((r) => r.ok).map((r) => r.name);
+    const rssErrors = rssRes.filter((r) => !r.ok).map((r) => r.error);
 
     const payload = {
-      timezone: config.calendarTimezone,
-      timezoneLabel: BST_OFFSET_LABEL,
-      updatedAt: formatToBst(new Date(now), config.calendarTimezone),
+      ok: true,
       cached: false,
-      sources: {
-        fmp: { status: fmpResult.status, count: fmpResult.items.length, detail: fmpResult.detail || fmpResult.error || null },
-        fed: { status: rssResults[0].status, count: rssResults[0].items.length, detail: rssResults[0].error || null },
-        boe: { status: rssResults[1].status, count: rssResults[1].items.length, detail: rssResults[1].error || null },
-        boj: { status: rssResults[2].status, count: rssResults[2].items.length, detail: rssResults[2].error || null },
+      ff_mirror_enabled: FF_MIRROR_ENABLED,
+      updated_at_utc: nowBst.iso,
+      updated_at_bst: nowBst.labelBst,
+      timezone: 'UTC+6 (BST)',
+      providers: {
+        fmp: {
+          configured: fmpRes.configured,
+          status: fmpRes.status,
+          count: fmpRes.items.length,
+          error: fmpRes.error,
+        },
+        official_rss: {
+          status: sourcesOk.length ? 'LIVE' : 'UNAVAILABLE',
+          sources_ok: sourcesOk,
+          count: rssRes.reduce((s, r) => s + r.items.length, 0),
+          errors: rssErrors,
+        },
+        forexfactory_mirror: {
+          enabled: false,
+          status: 'DISABLED_LICENSING_UNVERIFIED',
+        },
       },
-      events,
+      next_high_impact: upcomingHigh[0] || null,
+      counts: {
+        total: combined.length,
+        high: combined.filter((e) => e.impact === 'High').length,
+        medium: combined.filter((e) => e.impact === 'Medium').length,
+        low: combined.filter((e) => e.impact === 'Low').length,
+      },
+      events: combined,
     };
 
-    cache = { fetchedAt: now, payload };
-    sendJson(res, 200, payload);
-  };
+    cache = { at: now, payload };
+    return payload;
+  }
+
+  async function handleCalendar(req, res, urlObj) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      sendJson(res, 405, { ok: false, error: 'Method Not Allowed' }, { Allow: 'GET, HEAD, OPTIONS' });
+      return;
+    }
+    const refresh = ['1', 'true', 'yes'].includes((urlObj.searchParams.get('refresh') || '').toLowerCase());
+    sendJson(res, 200, await getCalendar({ forceRefresh: refresh }));
+  }
+
+  return { getCalendar, handleCalendar };
 }

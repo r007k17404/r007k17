@@ -3,9 +3,10 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadConfig, renderRuntimeJs, ROOT_DIR } from './config.js';
-import { createCalendarHandler } from './routes/calendar.js';
+import { createCalendarService } from './routes/calendar.js';
 import { createMarketHandler } from './routes/market.js';
 import { createMt5ProxyHandler } from './routes/mt5Proxy.js';
+import { createPaperHandler } from './routes/paper.js';
 import {
   applyCorsHeaders,
   applySecurityHeaders,
@@ -34,7 +35,7 @@ const MIME_TYPES = Object.freeze({
   '.woff2': 'font/woff2',
 });
 
-function serveStaticFile(req, res, filePath, cacheControl = 'public, max-age=300') {
+function serveStaticFile(req, res, filePath, cacheControl = 'no-store') {
   if (!filePath || !fs.existsSync(filePath)) {
     sendJson(res, 404, { error: 'Not Found' });
     return;
@@ -58,14 +59,13 @@ function serveStaticFile(req, res, filePath, cacheControl = 'public, max-age=300
   res.writeHead(200, {
     'Content-Type': contentType,
     'Content-Length': stat.size,
-    'Cache-Control': ext === '.html' ? 'no-cache' : cacheControl,
+    'Cache-Control': cacheControl,
   });
 
   if (req.method === 'HEAD') {
     res.end();
     return;
   }
-
   fs.createReadStream(filePath).pipe(res);
 }
 
@@ -75,8 +75,9 @@ export function createAppServer(config = loadConfig()) {
     maxRequests: config.rateLimitMaxRequests,
   });
   const handleMt5Proxy = createMt5ProxyHandler(config);
-  const handleCalendar = createCalendarHandler(config);
+  const calendarSvc = createCalendarService(config);
   const handleMarket = createMarketHandler();
+  const handlePaper = createPaperHandler();
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -85,7 +86,6 @@ export function createAppServer(config = loadConfig()) {
       const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
       const pathname = urlObj.pathname;
 
-      // CORS preflight & origin enforcement for API routes
       if (pathname.startsWith('/api/')) {
         const corsOk = applyCorsHeaders(req, res, config.allowedOrigins);
         if (!corsOk) {
@@ -98,76 +98,88 @@ export function createAppServer(config = loadConfig()) {
           return;
         }
 
-        const clientIp = getClientIp(req);
-        const limitResult = rateLimit(clientIp);
+        const limitResult = rateLimit(getClientIp(req));
         res.setHeader('X-RateLimit-Limit', String(limitResult.limit));
         res.setHeader('X-RateLimit-Remaining', String(limitResult.remaining));
         if (!limitResult.allowed) {
-          sendJson(
-            res,
-            429,
-            { error: 'Too Many Requests', retryAfterSec: limitResult.retryAfterSec },
-            { 'Retry-After': String(limitResult.retryAfterSec) }
-          );
+          sendJson(res, 429, { error: 'Too Many Requests', retryAfterSec: limitResult.retryAfterSec });
           return;
         }
       }
 
-      // Public runtime configuration script (NO secrets)
       if (pathname === '/config/runtime.js') {
-        sendText(res, 200, renderRuntimeJs(config), 'text/javascript; charset=utf-8', {
+        sendText(res, 200, renderRuntimeJs(config), 'application/javascript; charset=utf-8', {
           'Cache-Control': 'no-store',
         });
         return;
       }
 
-      // Allowlisted public JSON configs only
       if (pathname === '/config/markets.json' || pathname === '/config/providers.defaults.json') {
         serveStaticFile(req, res, safeResolve(CONFIG_DIR, path.basename(pathname)), 'public, max-age=60');
         return;
       }
 
-      // Health endpoint
-      if (pathname === '/api/health') {
+      if (pathname === '/api/health' || pathname === '/__dev/health') {
         sendJson(res, 200, {
+          ok: true,
           status: 'ok',
           uptimeSec: Math.round(process.uptime()),
           node: process.version,
           env: config.nodeEnv,
           timezone: config.calendarTimezone,
+          readOnly: true,
           providers: {
             mt5Configured: Boolean(config.mt5BridgeUrl),
-            biquoteEnabled: config.biquoteEnabled,
+            biquoteEnabled: true,
             fmpConfigured: Boolean(config.fmpApiKey),
           },
         });
         return;
       }
 
-      // Read-only MT5 bridge proxy
       if (pathname === '/api/mt5' || pathname.startsWith('/api/mt5/')) {
         await handleMt5Proxy(req, res, urlObj);
         return;
       }
 
-      // Public market candles fallback (Yahoo Finance proxy, no API key required)
       if (pathname === '/api/market/candles') {
         await handleMarket(req, res, urlObj);
         return;
       }
 
-      // Economic calendar (FMP + Fed/BoE/BoJ RSS in BST UTC+6)
       if (pathname === '/api/calendar') {
-        await handleCalendar(req, res, urlObj);
+        await calendarSvc.handleCalendar(req, res, urlObj);
+        return;
+      }
+
+      if (pathname === '/api/news') {
+        const refresh = ['1', 'true', 'yes'].includes((urlObj.searchParams.get('refresh') || '').toLowerCase());
+        const cal = await calendarSvc.getCalendar({ forceRefresh: refresh });
+        const sym = (urlObj.searchParams.get('symbol') || '').toUpperCase();
+        const filtered = sym
+          ? cal.events.filter((e) => !e.related_pairs?.length || e.related_pairs.includes(sym))
+          : cal.events;
+        sendJson(res, 200, {
+          ok: true,
+          symbol: sym || null,
+          updated_at_bst: cal.updated_at_bst,
+          count: filtered.length,
+          items: filtered,
+          calendar: cal,
+        });
+        return;
+      }
+
+      if (pathname.startsWith('/api/paper/')) {
+        await handlePaper(req, res, urlObj);
         return;
       }
 
       if (pathname.startsWith('/api/')) {
-        sendJson(res, 404, { error: 'API route not found' });
+        sendJson(res, 404, { ok: false, error: 'API route not found' });
         return;
       }
 
-      // Static files from public/
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         sendJson(res, 405, { error: 'Method Not Allowed' }, { Allow: 'GET, HEAD' });
         return;
@@ -180,7 +192,6 @@ export function createAppServer(config = loadConfig()) {
         return;
       }
 
-      // Fallback to index.html for extension-less SPA routes
       if (!path.extname(relPath)) {
         serveStaticFile(req, res, path.join(PUBLIC_DIR, 'index.html'));
         return;
@@ -207,7 +218,7 @@ if (isDirectRun) {
 
   server.listen(config.port, config.host, () => {
     console.log(
-      `[${config.publicAppName}] listening on http://${config.host}:${config.port} (Node ${process.version}, ${config.nodeEnv})`
+      `[R007K17 Trading Terminal] listening on http://${config.host}:${config.port} (Node ${process.version}, ${config.nodeEnv})`
     );
   });
 
