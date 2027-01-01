@@ -113,6 +113,7 @@
     let timerId = null;
     // Default strictly to High impact only; Medium and Low enabled manually.
     const activeImpacts = new Set(['High']);
+    let activePairOnly = false;
     const nowBst = new Date(Date.now() + 6 * 3600 * 1000);
     let viewYear = nowBst.getUTCFullYear();
     let viewMonth = nowBst.getUTCMonth(); // 0..11
@@ -300,10 +301,16 @@
         total: scopedEvents.length,
       };
       const nowIso = new Date().toISOString();
+      const activeSym = (document.getElementById('symLabel')?.textContent || document.getElementById('activeSymbol')?.textContent || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
       const filtered = scopedEvents
         .filter((e) => {
           if (!activeImpacts.has(e.impact)) return false;
           if (selectedDate && dateKeyOf(e) !== selectedDate) return false;
+          if (activePairOnly && activeSym) {
+            const rel = Array.isArray(e.related_pairs) ? e.related_pairs.map((x) => String(x).toUpperCase()) : [];
+            const matchDirect = rel.includes(activeSym) || activeSym.includes(String(e.currency || '').toUpperCase());
+            if (!matchDirect) return false;
+          }
           return true;
         })
         .sort((a, b) => {
@@ -342,6 +349,7 @@
             <div class="ec-filters" role="group" aria-label="View scope" style="margin-bottom:2px">
               <button type="button" class="ec-chip ${viewScope === 'month' ? 'active' : ''}" data-ec-scope="month" style="flex:1;text-align:center">Monthly (${esc(viewScope === 'month' ? counts.total : allEvents.filter((e) => (dateKeyOf(e) || '').startsWith(monthPrefix)).length)})</button>
               <button type="button" class="ec-chip ${viewScope === 'year' ? 'active' : ''}" data-ec-scope="year" style="flex:1;text-align:center">Yearly (${esc(allEvents.length)})</button>
+              <button type="button" class="ec-chip ${activePairOnly ? 'active' : ''}" id="ecPairOnlyBtn" title="Filter to active chart symbol">Pair</button>
             </div>
             <div class="ec-top">
               <div class="ec-filters" role="group" aria-label="Impact filter">
@@ -418,6 +426,8 @@
         selectedDate = null;
         render();
       };
+      const pairBtn = container.querySelector('#ecPairOnlyBtn');
+      if (pairBtn) pairBtn.onclick = () => { activePairOnly = !activePairOnly; render(); };
       container.querySelectorAll('[data-ec-scope]').forEach((btn) => {
         btn.onclick = () => {
           viewScope = btn.dataset.ecScope === 'year' ? 'year' : 'month';

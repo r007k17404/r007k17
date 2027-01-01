@@ -105,7 +105,7 @@
         { id: 'circle', name: 'Circle', glyph: '◯', shortcut: '', mode: '2pt' },
         { id: 'ellipse', name: 'Ellipse', glyph: '⬭', shortcut: '', mode: '2pt' },
         { id: 'polyline', name: 'Polyline', glyph: '⏣', shortcut: '', mode: 'free' },
-        { id: 'triangle_shape', name: 'Triangle', glyph: '▲', shortcut: '', mode: '2pt' },
+        { id: 'triangle_shape', name: 'Triangle', glyph: '▲', shortcut: '', mode: '3pt_channel' },
         { id: 'arc', name: 'Arc', glyph: '⌒', shortcut: '', mode: '2pt' },
         { id: 'curve', name: 'Curve', glyph: '⌢', shortcut: '', mode: '2pt' },
         { id: 'doublecurve', name: 'Double Curve', glyph: '∫', shortcut: '', mode: '2pt' }
@@ -884,8 +884,8 @@
     clampView() {
       const len = this.data.length;
       if (!len) { this.offsetFromEnd = 0; return; }
-      const minVis = Math.min(4, len);
-      const maxVis = Math.max(minVis, Math.min(260, len + 40));
+      const minVis = Math.min(2, len);
+      const maxVis = Math.max(minVis, Math.min(320, len + 40));
       this.visibleCount = Math.max(minVis, Math.min(maxVis, this.visibleCount));
       const minOffset = -Math.floor(this.visibleCount * 0.72); // drag latest bar freely left into chart!
       const minOnScreen = Math.min(len, Math.max(6, Math.floor(this.visibleCount * 0.15)));
@@ -1497,8 +1497,10 @@
     }
 
     hitHandle(x, y) {
-      if (!this.selectedId || this.settings.lockAll || this.settings.hideAll || !this.layout) return null;
-      const d = this.drawings.find(item => item.id === this.selectedId);
+      if (this.settings.lockAll || this.settings.hideAll || !this.layout) return null;
+      const targetId = this.selectedId || this.hoveredDrawingId;
+      if (!targetId) return null;
+      const d = this.drawings.find(item => item.id === targetId);
       if (!d || d.locked || d.hidden || TOOL_META[d.type]?.mode === 'free') return null;
       if (d.type === 'channel' || d.type === 'flattop' || d.type === 'disjoint' || d.type === 'fibchannel') {
         const ch = this.getChannelHandles(d, this.layout);
@@ -1507,7 +1509,7 @@
         }
         return null;
       }
-      if (d.type === 'rectangle' && d.points.length >= 2) {
+      if ((d.type === 'rectangle' || d.type === 'order_block' || d.type === 'fvg_zone' || d.type === 'session_box' || d.type === 'projection') && d.points.length >= 2) {
         const rh = this.getRectHandles(d, this.layout);
         for (const h of rh) {
           if (Math.hypot(x - h.x, y - h.y) <= 12) return { drawing: d, handleIndex: h.idx, cursor: h.cursor };
@@ -1627,12 +1629,11 @@
       const p = this.pointerPoint(e);
       const old = this.visibleCount;
       const ratio = Math.max(0, Math.min(1, (p.x - this.layout.left) / Math.max(1, this.layout.plotW)));
-      const minVis = Math.min(4, this.data.length);
-      const maxVis = Math.max(minVis, Math.min(260, this.data.length + 40));
-      let next = Math.round(old * (e.deltaY < 0 ? 0.84 : 1.18));
-      if (e.deltaY < 0 && next === old) next = old - 1;
-      if (e.deltaY > 0 && next === old) next = old + 1;
-      next = Math.max(minVis, Math.min(maxVis, next));
+      const minVis = Math.min(2, this.data.length);
+      const maxVis = Math.max(minVis, Math.min(320, this.data.length + 40));
+      // Smooth exponential float zoom (TradingView-like feel for mouse wheel & trackpad)
+      const zoomFactor = Math.exp(Math.max(-180, Math.min(180, e.deltaY)) * 0.0014);
+      const next = Math.max(minVis, Math.min(maxVis, old * zoomFactor));
       const end = this.data.length - this.offsetFromEnd;
       const anchor = end - old + ratio * old;
       this.visibleCount = next;
@@ -1710,8 +1711,11 @@
       if (!meta || meta.kind === 'cursor') {
         const hh = this.hitHandle(p.x, p.y);
         if (hh) {
+          this.selectedId = hh.drawing.id;
           this.drag = { kind: 'handle', id: hh.drawing.id, handleIndex: hh.handleIndex, before: copy(this.drawings), moved: false };
           this.updateCursor(p.x, p.y);
+          this.renderDrawings();
+          this.emitSelection();
           return;
         }
         const hit = this.hitDrawing(p.x, p.y);
@@ -1741,7 +1745,7 @@
         this.emitState();
       } else if (meta.mode === '1pt') {
         const before = copy(this.drawings);
-        const defColor = this.tool === 'horizontal' || this.tool === 'hray' ? '#f5a623' : this.tool === 'vertical' ? '#26c6da' : this.tool === 'icon_up' ? '#089981' : this.tool === 'icon_down' ? '#f23645' : '#2962ff';
+        const defColor = this.tool === 'horizontal' || this.tool === 'hray' ? '#9598a1' : this.tool === 'vertical' ? '#787b86' : this.tool === 'icon_up' ? '#089981' : this.tool === 'icon_down' ? '#f23645' : '#2962ff';
         const drawing = this.withToolDefaults({ id: uid(), type: this.tool, points: [anchor], color: defColor, width: 1, style: this.tool.startsWith('icon_') ? 'solid' : 'dashed' });
         this.drawings.push(drawing);
         this.selectedId = drawing.id;
@@ -2195,7 +2199,7 @@
       }
 
       const step = plotW / Math.max(1, this.visibleCount);
-      const candleW = Math.max(1.5, step * 0.84);
+      const candleW = Math.max(1.5, step * 0.86);
       this.layout = { W, H, left, top, rightW, bottomH, plotW, plotH, plotRight, plotBottom, start, end, lo, hi, step, candleW, refPrice };
 
       // 1b. Market Sessions High/Low Boxes (bounded to real session High & Low, NOT full-screen!)
@@ -2845,7 +2849,11 @@
           } else if (t === 'ellipse') {
             markup += `<ellipse cx="${x + rw / 2}" cy="${y + rh / 2}" rx="${rw / 2}" ry="${rh / 2}" fill="${fillHex}" fill-opacity="${fillOp}" stroke="${borderStroke}" stroke-width="${w}"${da}/>`;
           } else if (t === 'triangle_shape') {
-            markup += `<polygon points="${(x + rw / 2)},${y} ${x},${y + rh} ${x + rw},${y + rh}" fill="${fillHex}" fill-opacity="${fillOp}" stroke="${borderStroke}" stroke-width="${w}"${da}/>`;
+            if (pts.length >= 3) {
+              markup += `<polygon points="${pts[0].x},${pts[0].y} ${pts[1].x},${pts[1].y} ${pts[2].x},${pts[2].y}" fill="${fillHex}" fill-opacity="${fillOp}" stroke="${borderStroke}" stroke-width="${w}"${da}/>`;
+            } else if (pts.length >= 2) {
+              markup += `<line x1="${pts[0].x}" y1="${pts[0].y}" x2="${pts[1].x}" y2="${pts[1].y}" stroke="${borderStroke}" stroke-width="${w}"${da}/>`;
+            }
           } else if (t === 'arc' || t === 'curve') {
             const mx = (a.x + b.x) / 2, my = Math.min(a.y, b.y) - Math.max(24, rw * 0.25);
             markup += `<path d="M ${a.x} ${a.y} Q ${mx} ${my} ${b.x} ${b.y}" fill="none" stroke="${borderStroke}" stroke-width="${w}"${da}/>`;
@@ -3254,16 +3262,14 @@
                 markup += `<circle cx="${h.x}" cy="${h.y}" r="5.2" fill="#131722" stroke="#2962ff" stroke-width="2"/>`;
               }
             }
-          } else if (t === 'rectangle' && pts.length >= 2) {
-            // 8-handle Rectangle: 4 corners + up/down/left/right midpoint resize arms!
+          } else if ((t === 'rectangle' || t === 'order_block' || t === 'fvg_zone' || t === 'session_box' || t === 'projection') && pts.length >= 2) {
+            // Minimal TradingView-style 8-handle resize (shows directly on hover!)
             const rh = this.getRectHandles(d, layout);
             for (const h of rh) {
               if (h.shape === 'square') {
-                markup += `<rect x="${h.x - 4.5}" y="${h.y - 4.5}" width="9" height="9" rx="2" fill="#131722" stroke="${color}" stroke-width="1.9"/>`;
+                markup += `<rect x="${h.x - 4}" y="${h.y - 4}" width="8" height="8" rx="1.5" fill="#131722" stroke="${color}" stroke-width="1.5"/>`;
               } else {
-                markup += `<circle cx="${h.x}" cy="${h.y}" r="8" fill="${color}" fill-opacity="0.18"/>`;
-                markup += `<circle cx="${h.x}" cy="${h.y}" r="5.2" fill="#131722" stroke="#ffffff" stroke-width="1.5"/>`;
-                markup += `<circle cx="${h.x}" cy="${h.y}" r="2.6" fill="${color}"/>`;
+                markup += `<circle cx="${h.x}" cy="${h.y}" r="4.5" fill="#131722" stroke="${color}" stroke-width="1.6"/>`;
               }
             }
           } else {

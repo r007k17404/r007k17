@@ -49,7 +49,7 @@
 
   function badgeClass(status) {
     if (status === "CONNECTED") return "tv-badge ok";
-    if (status === "STALE" || status === "RECONNECTING") return "tv-badge mock";
+    if (status === "STALE" || status === "RECONNECTING" || status === "CLOSED") return "tv-badge mock";
     return "tv-badge bad";
   }
 
@@ -262,8 +262,12 @@
       p.stale = Boolean(tick.stale) || p.ageSeconds > this.settings.staleAfterSeconds;
       p.lastUpdateAt = Date.now();
       if (p.connected) {
-        p.status = p.stale ? "STALE" : "CONNECTED";
-        p.message = p.stale ? `STALE (${formatAge(p.ageSeconds)} old)` : "Live Demo feed healthy";
+        const sel = this.getSelectedMarket();
+        const isClosedMarket = p.stale && p.ageSeconds > 1800 && sel && !/BTC|ETH|SOL|XRP|LTC|BNB|247/i.test(sel.symbol || "");
+        p.status = isClosedMarket ? "CLOSED" : (p.stale ? "STALE" : "CONNECTED");
+        p.message = isClosedMarket
+          ? `Market closed (${formatAge(p.ageSeconds)} since last tick)`
+          : (p.stale ? `STALE (${formatAge(p.ageSeconds)} old)` : "Live Demo feed healthy");
         this._updateHealthTimer(p, p.status === "CONNECTED");
       }
       this.renderPanel();
