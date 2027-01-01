@@ -1,7 +1,10 @@
 import { sendJson } from '../utils/http.js';
 
 const BST_TIMEZONE = 'Asia/Dhaka';
-const FF_MIRROR_ENABLED = false;
+const FF_MIRROR_ENABLED = process.env.FF_MIRROR_ENABLED !== 'false';
+const FF_CALENDAR_URLS = Object.freeze([
+  'https://nfs.faireconomy.media/ff_calendar_thisweek.json',
+]);
 
 const OFFICIAL_RSS_FEEDS = Object.freeze([
   { name: 'Fed Press Releases', currency: 'USD', url: 'https://www.federalreserve.gov/feeds/press_all.xml' },
@@ -193,6 +196,62 @@ async function fetchOfficialFomcSchedule() {
   }
 }
 
+async function fetchForexFactoryFeed() {
+  if (!FF_MIRROR_ENABLED) {
+    return { enabled: false, status: 'DISABLED', count: 0, error: null, items: [] };
+  }
+  const items = [];
+  let lastError = null;
+  for (const url of FF_CALENDAR_URLS) {
+    try {
+      const res = await fetch(url, {
+        headers: { Accept: 'application/json', 'User-Agent': 'R007K17-Terminal/1.0' },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) {
+        lastError = `HTTP ${res.status}`;
+        continue;
+      }
+      const data = await res.json();
+      if (!Array.isArray(data)) continue;
+      for (const row of data) {
+        const title = String(row?.title || '').trim();
+        if (!title) continue;
+        const rawImpact = String(row?.impact || '').trim();
+        if (rawImpact.toLowerCase() === 'holiday') continue;
+        const ccy = String(row?.country || '').trim().toUpperCase() || '—';
+        const bst = formatToBst(row?.date);
+        const impact = normalizeImpact(rawImpact, title);
+        items.push({
+          id: `ff:${ccy}:${title.toLowerCase().slice(0, 60)}:${bst.iso || ''}`,
+          kind: 'economic_event',
+          event: title,
+          title,
+          currency: ccy,
+          related_pairs: CURRENCY_PAIRS_MAP[ccy] || [],
+          impact,
+          time_utc: bst.iso,
+          time_bst: bst.labelBst,
+          previous: row?.previous ? String(row.previous) : '—',
+          forecast: row?.forecast ? String(row.forecast) : '—',
+          actual: row?.actual ? String(row.actual) : (bst.iso && bst.iso > new Date().toISOString() ? 'Scheduled' : 'Released'),
+          source: 'ForexFactory Calendar',
+          url: 'https://www.forexfactory.com/calendar',
+        });
+      }
+    } catch (err) {
+      lastError = err?.message || 'FF feed unreachable';
+    }
+  }
+  return {
+    enabled: true,
+    status: items.length ? 'LIVE' : 'ERROR',
+    count: items.length,
+    error: items.length ? null : lastError,
+    items,
+  };
+}
+
 async function fetchRss(feedMeta) {
   try {
     const res = await fetch(feedMeta.url, {
@@ -271,15 +330,16 @@ export function createCalendarService(config) {
       return { ...cache.payload, cached: true };
     }
 
-    const [fmpRes, fomcRes, ...rssRes] = await Promise.all([
+    const [fmpRes, ffRes, fomcRes, ...rssRes] = await Promise.all([
       fetchFmp(config),
+      fetchForexFactoryFeed(),
       fetchOfficialFomcSchedule(),
       ...OFFICIAL_RSS_FEEDS.map(fetchRss),
     ]);
 
     const seen = new Set();
     const combined = [];
-    for (const item of [...fmpRes.items, ...fomcRes.items, ...rssRes.flatMap((r) => r.items)]) {
+    for (const item of [...fmpRes.items, ...ffRes.items, ...fomcRes.items, ...rssRes.flatMap((r) => r.items)]) {
       const key = `${item.currency}|${(item.event || '').toLowerCase()}|${(item.time_utc || '').slice(0, 16)}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -288,7 +348,7 @@ export function createCalendarService(config) {
     combined.sort((a, b) => (b.time_utc || '').localeCompare(a.time_utc || ''));
 
     const nowBst = formatToBst(new Date(now), config.calendarTimezone);
-    const upcomingHigh = [...fmpRes.items, ...fomcRes.items]
+    const upcomingHigh = [...fmpRes.items, ...ffRes.items, ...fomcRes.items]
       .filter((e) => e.impact === 'High' && (e.time_utc || '') > (nowBst.iso || ''))
       .sort((a, b) => (a.time_utc || '').localeCompare(b.time_utc || ''));
 
@@ -316,8 +376,10 @@ export function createCalendarService(config) {
           errors: rssErrors,
         },
         forexfactory_mirror: {
-          enabled: false,
-          status: 'DISABLED_LICENSING_UNVERIFIED',
+          enabled: ffRes.enabled,
+          status: ffRes.status,
+          count: ffRes.count,
+          error: ffRes.error,
         },
       },
       next_high_impact: upcomingHigh[0] || null,
