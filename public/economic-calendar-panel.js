@@ -42,10 +42,11 @@
       .ec-day.has-high{background:rgba(239,68,68,.24);border-color:rgba(239,68,68,.65);color:#fca5a5;font-weight:800}
       .ec-day.has-med{background:rgba(249,115,22,.18);border-color:rgba(249,115,22,.5);color:#fdba74}
       .ec-day.has-low{background:rgba(234,179,8,.14);border-color:rgba(234,179,8,.42);color:#fde047}
-      .ec-day-dot{width:3px;height:3px;border-radius:999px;display:block}
-      .ec-day-dot.high{background:#ef4444}
-      .ec-day-dot.med{background:#f97316}
-      .ec-day-dot.low{background:#eab308}
+      .ec-day-dots{display:flex;align-items:center;justify-content:center;gap:2px;margin-top:1px;line-height:1}
+      .ec-day-dot{width:4px;height:4px;border-radius:999px;display:inline-block}
+      .ec-day-dot.high{background:#ef4444;box-shadow:0 0 4px rgba(239,68,68,.8)}
+      .ec-day-dot.med{background:#f97316;box-shadow:0 0 4px rgba(249,115,22,.75)}
+      .ec-day-dot.low{background:#eab308;box-shadow:0 0 4px rgba(234,179,8,.7)}
       .ec-cal-foot{display:flex;align-items:center;justify-content:space-between;margin-top:4px;font-size:9px;color:#64748b}
       .ec-list{display:flex;flex-direction:column;gap:3px}
       details.ec-ev{border:1px solid #1c293a;border-radius:5px;background:#0f1722;overflow:hidden}
@@ -144,17 +145,27 @@
         const dk = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
         const info = byDate[dk];
         let cls = 'ec-day';
-        let dot = '';
+        const dots = [];
         let title = dk;
         if (info) {
-          if (info.High > 0) { cls += ' has-high'; dot = '<span class="ec-day-dot high"></span>'; }
-          else if (info.Medium > 0) { cls += ' has-med'; dot = '<span class="ec-day-dot med"></span>'; }
-          else if (info.Low > 0) { cls += ' has-low'; dot = '<span class="ec-day-dot low"></span>'; }
+          if (info.High > 0 && activeImpacts.has('High')) {
+            cls += ' has-high';
+            dots.push('<span class="ec-day-dot high"></span>');
+          }
+          if (info.Medium > 0 && activeImpacts.has('Medium')) {
+            if (!cls.includes('has-high')) cls += ' has-med';
+            dots.push('<span class="ec-day-dot med"></span>');
+          }
+          if (info.Low > 0 && activeImpacts.has('Low')) {
+            if (!cls.includes('has-high') && !cls.includes('has-med')) cls += ' has-low';
+            dots.push('<span class="ec-day-dot low"></span>');
+          }
           title = `${dk}: ${info.High} High, ${info.Medium} Med, ${info.Low} Low`;
         }
+        const dotHtml = dots.length ? `<span class="ec-day-dots">${dots.join('')}</span>` : '';
         if (dk === todayKey) cls += ' today';
         if (dk === selectedDate) cls += ' selected';
-        cells.push(`<button type="button" class="${cls}" data-ec-date="${dk}" title="${esc(title)}"><span>${d}</span>${dot}</button>`);
+        cells.push(`<button type="button" class="${cls}" data-ec-date="${dk}" title="${esc(title)}"><span>${d}</span>${dotHtml}</button>`);
       }
       return `
         <div class="ec-cal" aria-label="Monthly calendar">
@@ -288,11 +299,22 @@
         low: scopedEvents.filter((e) => e.impact === 'Low').length,
         total: scopedEvents.length,
       };
-      const filtered = scopedEvents.filter((e) => {
-        if (!activeImpacts.has(e.impact)) return false;
-        if (selectedDate && dateKeyOf(e) !== selectedDate) return false;
-        return true;
-      });
+      const nowIso = new Date().toISOString();
+      const filtered = scopedEvents
+        .filter((e) => {
+          if (!activeImpacts.has(e.impact)) return false;
+          if (selectedDate && dateKeyOf(e) !== selectedDate) return false;
+          return true;
+        })
+        .sort((a, b) => {
+          const aFut = (a.time_utc || '') >= nowIso;
+          const bFut = (b.time_utc || '') >= nowIso;
+          if (aFut && !bFut) return -1;
+          if (!aFut && bFut) return 1;
+          return aFut
+            ? (a.time_utc || '').localeCompare(b.time_utc || '')
+            : (b.time_utc || '').localeCompare(a.time_utc || '');
+        });
       const nextHigh = data?.next_high_impact || null;
       const cdText = nextHigh ? formatCountdown(nextHigh.time_utc) : null;
       const calHtml = buildMiniCalendarHtml(allEvents);
@@ -350,7 +372,7 @@
             <div class="ec-list">
               ${!data && !loading ? `<div class="ec-empty">Press ↻ to load events</div>` : ''}
               ${data && !filtered.length ? `<div class="ec-empty">No events</div>` : ''}
-              ${filtered.slice(0, 60).map((ev) => `
+              ${filtered.slice(0, 200).map((ev) => `
                 <details class="ec-ev">
                   <summary title="${esc(ev.event)}">
                     <span class="ec-ball ${esc(ev.impact)}"></span>
