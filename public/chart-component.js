@@ -1863,6 +1863,22 @@
       this.scheduleCrossRender();
     }
 
+    snapShiftPx(originAnchor, targetPx) {
+      if (!originAnchor || !this.layout) return targetPx;
+      const op = this.drawingPoint(originAnchor);
+      if (!op) return targetPx;
+      const dx = targetPx.x - op.x;
+      const dy = targetPx.y - op.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 2) return targetPx;
+      // Snap to nearest 45-degree angle (0° horizontal, 45° diagonal, 90° vertical, etc.)
+      const snappedAngle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+      return {
+        x: op.x + Math.cos(snappedAngle) * dist,
+        y: op.y + Math.sin(snappedAngle) * dist,
+      };
+    }
+
     onPointerMove(e) {
       if (!this.layout) return;
       const p = this.pointerPoint(e);
@@ -1882,7 +1898,12 @@
 
       if (this.draft) {
         const meta = TOOL_META[this.draft.type];
-        const anchor = this.pointAt(p.x, p.y, meta?.mode !== 'free');
+        const useShift = e.shiftKey && meta?.mode !== 'free' && this.draft.points.length >= 1;
+        const originAnchor = useShift
+          ? (this.draft.draftStep === 2 ? this.draft.points[1] : this.draft.points[0])
+          : null;
+        const effPx = useShift ? this.snapShiftPx(originAnchor, p) : p;
+        const anchor = this.pointAt(effPx.x, effPx.y, meta?.mode !== 'free' && !useShift);
         if (anchor) {
           if (meta?.mode === 'free') this.draft.points.push(anchor);
           else if (this.draft.draftStep === 1) this.draft.points[1] = anchor;
@@ -1959,8 +1980,13 @@
         return;
       }
 
-      const anchor = this.pointAt(p.x, p.y);
-        const d = this.drawings.find(item => item.id === this.drag.id);
+      const d = this.drawings.find(item => item.id === this.drag.id);
+      const lineTypes = ['trend', 'ray', 'infoline', 'extended', 'trendangle', 'arrowshape', 'arrowmarker', 'path', 'fib'];
+      const useShiftHandle = e.shiftKey && d && lineTypes.includes(d.type) && d.points.length === 2 && (this.drag.handleIndex === 0 || this.drag.handleIndex === 1);
+      const effHandlePx = useShiftHandle
+        ? this.snapShiftPx(d.points[this.drag.handleIndex === 0 ? 1 : 0], p)
+        : p;
+      const anchor = this.pointAt(effHandlePx.x, effHandlePx.y, !useShiftHandle);
         if (anchor && d) {
           if ((d.type === 'longpos' || d.type === 'shortpos') && d.points.length >= 3) {
             if (this.drag.handleIndex === 0) {
