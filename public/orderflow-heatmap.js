@@ -270,9 +270,11 @@
       this.replayIndex = -1;
       this.zoomCols = 130;
       this.panCols = 0;
-      this.zoomBars = 10;
+      this.fpBarPx = 116;   // Continuous pixel width per Footprint candle (40..280)
+      this.fpPanPx = 0;     // Free horizontal pixel pan in Footprint mode
       this.priceSpanMult = 1.0;
       this.priceOffset = 0;
+      this._view = null;    // Cached exact { histW, axX, chartH, lo, hi, span }
       this.hover = null;
       this.drag = null;
 
@@ -448,37 +450,81 @@
         this.render();
       });
 
-      // Smooth Zoom (X + Y) & Drag Pan
+      // Smooth Zoom (X + Y), Price-Axis Drag & Free 1:1 Pan
       this.canvas.addEventListener('wheel', (e) => {
         e.preventDefault();
-        if (e.shiftKey) {
-          this.priceSpanMult = Math.max(0.12, Math.min(6, this.priceSpanMult * Math.exp(e.deltaY * 0.0014)));
+        const rect = this.canvas.getBoundingClientRect();
+        const lx = e.clientX - rect.left;
+        const onPriceAxis = this._view && lx >= this._view.axX;
+
+        if (onPriceAxis || e.shiftKey) {
+          // Vertical Y-axis zoom (scroll up = zoom in, scroll down = zoom out)
+          this.priceSpanMult = Math.max(0.08, Math.min(12, this.priceSpanMult * Math.exp(e.deltaY * 0.0016)));
+        } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.altKey) {
+          const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+          if (this.viewMode === 'footprint') {
+            this.fpPanPx -= dx * 0.9;
+          } else {
+            this.panCols = Math.max(0, Math.min(Math.max(0, this.snapshots.length - 6), this.panCols + dx * 0.08));
+          }
         } else if (this.viewMode === 'footprint') {
-          const next = Math.round(this.zoomBars * Math.exp(e.deltaY * 0.0015));
-          this.zoomBars = Math.max(2, Math.min(24, next === this.zoomBars ? (e.deltaY > 0 ? next + 1 : next - 1) : next));
+          // Continuous X-axis zoom for Footprint (works even with 1-3 bars!)
+          const factor = Math.exp(-e.deltaY * 0.0016);
+          this.fpBarPx = Math.max(40, Math.min(300, this.fpBarPx * factor));
         } else {
-          this.zoomCols = Math.max(18, Math.min(500, Math.round(this.zoomCols * Math.exp(e.deltaY * 0.0015))));
+          this.zoomCols = Math.max(18, Math.min(500, Math.round(this.zoomCols * Math.exp(e.deltaY * 0.0016))));
         }
         this.render();
       }, { passive: false });
 
       this.canvas.addEventListener('pointerdown', (e) => {
-        this.drag = { x: e.clientX, y: e.clientY, panCols: this.panCols, priceOffset: this.priceOffset };
+        const rect = this.canvas.getBoundingClientRect();
+        const lx = e.clientX - rect.left;
+        const isAxisDrag = Boolean(this._view && lx >= this._view.axX);
+        this.drag = {
+          mode: isAxisDrag ? 'y-zoom' : 'pan',
+          x: e.clientX,
+          y: e.clientY,
+          panCols: this.panCols,
+          fpPanPx: this.fpPanPx,
+          priceOffset: this.priceOffset,
+          priceSpanMult: this.priceSpanMult,
+          span: this._view?.span || Math.max(1, this.bucket * 12),
+          chartH: this._view?.chartH || 300,
+        };
+        this.canvas.style.cursor = isAxisDrag ? 'ns-resize' : 'grabbing';
         this.canvas.setPointerCapture?.(e.pointerId);
       });
       this.canvas.addEventListener('pointermove', (e) => {
         const rect = this.canvas.getBoundingClientRect();
-        this.hover = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+        const lx = e.clientX - rect.left;
+        const ly = e.clientY - rect.top;
+        this.hover = { x: lx, y: ly };
+
         if (this.drag) {
           const dx = e.clientX - this.drag.x;
           const dy = e.clientY - this.drag.y;
-          const colW = Math.max(2, (this.width - 210) / Math.max(1, this.zoomCols));
-          this.panCols = Math.max(0, Math.min(Math.max(0, this.snapshots.length - 8), Math.round(this.drag.panCols + dx / colW)));
-          this.priceOffset = this.drag.priceOffset + dy * (this.bucket * 0.14 * this.priceSpanMult);
+          if (this.drag.mode === 'y-zoom') {
+            this.priceSpanMult = Math.max(0.08, Math.min(12, this.drag.priceSpanMult * Math.exp(dy * 0.006)));
+          } else {
+            // Exact 1:1 vertical pixel-to-price pan in BOTH Heatmap & Footprint
+            const pricePerPx = this.drag.span / Math.max(1, this.drag.chartH);
+            this.priceOffset = this.drag.priceOffset + dy * pricePerPx;
+            if (this.viewMode === 'footprint') {
+              this.fpPanPx = this.drag.fpPanPx + dx;
+            } else {
+              const colW = Math.max(2, (this._view?.histW || (this.width - 210)) / Math.max(1, this.zoomCols));
+              this.panCols = Math.max(0, Math.min(Math.max(0, this.snapshots.length - 6), Math.round(this.drag.panCols + dx / colW)));
+            }
+          }
+        } else if (this._view && lx >= this._view.axX) {
+          this.canvas.style.cursor = 'ns-resize';
+        } else {
+          this.canvas.style.cursor = 'crosshair';
         }
         this.render();
       });
-      const endDrag = () => { this.drag = null; };
+      const endDrag = () => { this.drag = null; this.canvas.style.cursor = 'crosshair'; };
       this.canvas.addEventListener('pointerup', endDrag);
       this.canvas.addEventListener('pointercancel', endDrag);
       this.canvas.addEventListener('pointerleave', () => { this.hover = null; this.drag = null; this.render(); });
@@ -490,7 +536,8 @@
 
     resetView() {
       this.zoomCols = 130;
-      this.zoomBars = 10;
+      this.fpBarPx = 116;
+      this.fpPanPx = 0;
       this.panCols = 0;
       this.priceSpanMult = 1.0;
       this.priceOffset = 0;
@@ -965,10 +1012,9 @@
 
       let lo, hi;
       if (this.viewMode === 'footprint' && this.clusters.length) {
-        const vis = this.clusters.slice(-this.zoomBars);
         let mn = Infinity, mx = -Infinity;
-        for (const b of vis) { if (b.low < mn) mn = b.low; if (b.high > mx) mx = b.high; }
-        const span = Math.max(this.bucket * 10, (mx - mn) * 1.2) * this.priceSpanMult;
+        for (const b of this.clusters.slice(-14)) { if (b.low < mn) mn = b.low; if (b.high > mx) mx = b.high; }
+        const span = Math.max(this.bucket * 12, (mx - mn) * 1.25) * this.priceSpanMult;
         const center = (mn + mx) / 2 + this.priceOffset;
         lo = center - span / 2;
         hi = center + span / 2;
@@ -977,6 +1023,7 @@
         lo = midRef - span + this.priceOffset;
         hi = midRef + span + this.priceOffset;
       }
+      this._view = { histW, axX, chartH, lo, hi, span: Math.max(1e-6, hi - lo) };
       const pToY = (p) => ((hi - p) / Math.max(1e-6, hi - lo)) * chartH;
 
       // Subtle dotted horizontal grid
@@ -1140,28 +1187,43 @@
     }
 
     _renderFootprint(ctx, histW, chartH, lo, hi, pToY) {
-      const vis = this.clusters.slice(-this.zoomBars);
-      if (!vis.length) return;
-      const slot = histW / Math.max(1, vis.length);
-      const pad = Math.max(4, Math.min(10, slot * 0.08));
-      const bw = Math.max(40, slot - pad * 2);
-      const rowH = Math.max(12, Math.min(22, (this.bucket / Math.max(1e-6, hi - lo)) * chartH));
+      const bars = this.clusters;
+      if (!bars.length) return;
+
+      const slot = Math.max(40, this.fpBarPx);
+      const pad = Math.max(3, Math.min(10, slot * 0.08));
+      const bw = Math.max(30, slot - pad * 2);
+      // True proportional row height so Y-zoom & Y-pan stretch Footprint candles smoothly!
+      const rawRowH = (this.bucket / Math.max(1e-6, hi - lo)) * chartH;
+      const rowH = Math.max(2, rawRowH);
+
+      // Anchor newest candle near right edge of histW, shifted freely by fpPanPx
+      const rightAnchorX = histW - 14 + this.fpPanPx;
 
       let maxCell = 0;
-      for (const b of vis) for (const l of b.levels.values()) maxCell = Math.max(maxCell, l.bid + l.ask);
+      for (const b of bars) for (const l of b.levels.values()) maxCell = Math.max(maxCell, l.bid + l.ask);
       maxCell = maxCell || 1;
 
-      vis.forEach((bar, i) => {
-        const bx = i * slot + pad;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, histW, chartH);
+      ctx.clip();
+
+      for (let i = 0; i < bars.length; i += 1) {
+        const bar = bars[i];
+        const idxFromEnd = bars.length - 1 - i;
+        const bx = rightAnchorX - (idxFromEnd + 1) * slot + pad;
+        if (bx + bw < -10 || bx > histW + 10) continue;
+
         const isBull = bar.close >= bar.open;
         const outline = isBull ? '#00c087' : '#ff3b69';
         const yO = pToY(bar.open), yC = pToY(bar.close), yH = pToY(bar.high), yL = pToY(bar.low);
         const bodyTop = Math.min(yO, yC);
-        const bodyH = Math.max(8, Math.abs(yC - yO));
+        const bodyH = Math.max(6, Math.abs(yC - yO));
 
         // Signature ATAS outlined candle box & thin center wick
         ctx.strokeStyle = outline;
-        ctx.lineWidth = 1.2;
+        ctx.lineWidth = 1.25;
         ctx.beginPath();
         ctx.moveTo(bx + bw / 2, yH);
         ctx.lineTo(bx + bw / 2, bodyTop);
@@ -1176,40 +1238,42 @@
         let pocP = null, pocV = -1;
         for (const [bp, l] of bar.levels) { const tv = l.bid + l.ask; if (tv > pocV) { pocV = tv; pocP = bp; } }
 
-        ctx.font = '600 9.5px ui-monospace, monospace';
+        const fontPx = Math.max(8, Math.min(11, Math.floor(rowH - 2)));
+        ctx.font = `600 ${fontPx}px ui-monospace, monospace`;
         for (const [bp, l] of bar.levels) {
-          if (bp < lo || bp > hi) continue;
+          if (bp + this.bucket < lo || bp > hi) continue;
           const y = pToY(bp + this.bucket);
           const tv = l.bid + l.ask;
           const k = Math.min(1, (tv / maxCell) * this.intensity);
           ctx.fillStyle = l.ask >= l.bid
             ? `rgba(0,192,135,${0.08 + k * 0.42})`
             : `rgba(255,59,105,${0.08 + k * 0.42})`;
-          ctx.fillRect(bx + 1, y, bw - 2, rowH - 1);
+          ctx.fillRect(bx + 1, y, bw - 2, Math.max(1, rowH - 0.8));
 
           if (bp === pocP) {
             ctx.strokeStyle = '#38bdf8';
             ctx.lineWidth = 1.4;
-            ctx.strokeRect(bx + 1, y, bw - 2, rowH - 1);
+            ctx.strokeRect(bx + 1, y, bw - 2, Math.max(1, rowH - 0.8));
           }
 
-          if (bw >= 54 && rowH >= 11) {
+          if (bw >= 48 && rowH >= 9) {
             const buyImb = l.ask >= Math.max(0.05, l.bid * 3);
             const sellImb = l.bid >= Math.max(0.05, l.ask * 3);
             ctx.textAlign = 'right';
             ctx.fillStyle = sellImb ? '#ff6b8f' : '#cbd5e1';
-            ctx.fillText(fmtVol(l.bid), bx + bw / 2 - 4, y + rowH - 3);
+            ctx.fillText(fmtVol(l.bid), bx + bw / 2 - 4, y + rowH - 2);
             ctx.textAlign = 'left';
             ctx.fillStyle = buyImb ? '#4ade80' : '#cbd5e1';
-            ctx.fillText(fmtVol(l.ask), bx + bw / 2 + 4, y + rowH - 3);
+            ctx.fillText(fmtVol(l.ask), bx + bw / 2 + 4, y + rowH - 2);
           }
         }
         ctx.textAlign = 'left';
-        const fy = Math.min(chartH - 12, yL + 13);
+        const fy = Math.min(chartH - 12, Math.max(12, yL + 13));
         ctx.font = 'bold 9.5px ui-monospace, monospace';
         ctx.fillStyle = bar.delta >= 0 ? '#00d09c' : '#ff4d79';
         ctx.fillText(`Δ ${bar.delta >= 0 ? '+' : ''}${fmtVol(bar.delta)}`, bx + 2, fy);
-      });
+      }
+      ctx.restore();
     }
   }
 
