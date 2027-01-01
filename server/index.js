@@ -192,6 +192,11 @@ export function createAppServer(config = loadConfig()) {
         return;
       }
 
+      if (pathname === '/home' || pathname === '/home/') {
+        serveStaticFile(req, res, path.join(PUBLIC_DIR, 'home.html'));
+        return;
+      }
+
       const relPath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
       const resolved = safeResolve(PUBLIC_DIR, relPath);
       if (resolved && fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {

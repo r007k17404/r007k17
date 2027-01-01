@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>R007K17 — Institutional Order Flow & Multi-Market Terminal</title>
+  <meta name="description" content="Zero-cost, read-only TradingView-grade charting terminal with real MT5 history, multi-exchange L2 order flow heatmaps, footprints, and BST economic calendar.">
+  <link rel="stylesheet" href="/home.css">
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap nav-in">
+      <a class="brand" href="/home">
+        <span class="brand-mark">R7</span>
+        <span>R007K17</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#modules">Modules</a>
+        <a href="#feeds">Live L2 Feeds</a>
+        <a href="#calendar">Economic Calendar</a>
+        <a href="#principles">Integrity</a>
+      </nav>
+      <div class="nav-spacer"></div>
+      <span class="live-pill" id="sysPill">
+        <span class="live-dot" id="sysDot"></span>
+        <span id="sysTxt">CHECKING</span>
+      </span>
+      <a class="btn btn-primary" href="/">Launch Terminal →</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap">
+        <div class="eyebrow">Read-Only · Data Only · Zero Subscription</div>
+        <h1>
+          <span class="grad-text">Professional Order Flow &amp; Multi-Market Terminal</span>
+        </h1>
+        <p class="hero-sub">
+          Full-featured charting with 94 drawing tools, up to 99,999 real Exness MT5 candles, live multi-exchange L2 heatmaps &amp; footprints, persistent local recording, and a BST economic calendar — built on zero-dependency Node.js.
+        </p>
+        <div class="hero-cta">
+          <a class="btn btn-primary btn-lg" href="/">Open Chart Terminal →</a>
+          <a class="btn btn-lg" href="#feeds">View Live L2 Status</a>
+        </div>
+
+        <div class="metrics" aria-label="Live platform metrics">
+          <div class="metric">
+            <div class="metric-val" id="mBtcPrice">—</div>
+            <div class="metric-lbl">BTCUSD · Live MT5</div>
+          </div>
+          <div class="metric">
+            <div class="metric-val" id="mFeeds">—</div>
+            <div class="metric-lbl">Live L2 Feeds</div>
+          </div>
+          <div class="metric">
+            <div class="metric-val" id="mDisk">—</div>
+            <div class="metric-lbl">Recorded L2 History</div>
+          </div>
+          <div class="metric">
+            <div class="metric-val">99,999</div>
+            <div class="metric-lbl">Max MT5 Bars</div>
+          </div>
+          <div class="metric">
+            <div class="metric-val">94</div>
+            <div class="metric-lbl">Drawing Tools</div>
+          </div>
+          <div class="metric">
+            <div class="metric-val" id="mNews">—</div>
+            <div class="metric-lbl">High-Impact Events</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="modules">
+      <div class="wrap">
+        <div class="sec-head">
+          <div>
+            <h2>Core Terminal Modules</h2>
+            <p>Everything unified in one fast, clean Premium Black workspace.</p>
+          </div>
+          <a class="btn" href="/">Open Workspace</a>
+        </div>
+        <div class="grid-3">
+          <article class="card">
+            <span class="card-tag blue">CHART ENGINE</span>
+            <h3>94 Drawing Tools &amp; Split Layouts</h3>
+            <p>Candles, Hollow, Area, Line, Bar Replay, Shift-snap lines, 1 / 2V / 2H / 4 layouts, DEMA 9/15, Sessions, RSI, MACD, Bollinger, VWAP, and 20,000-bar zoom-out.</p>
+          </article>
+          <article class="card">
+            <span class="card-tag">ORDER FLOW</span>
+            <h3>ATAS / Bookmap-Grade Suite</h3>
+            <p>Major-wall neon liquidity heatmap, 3D glossy trade spheres, outlined Bid×Ask footprint candles, mountain DOM profile, Time &amp; Sales, and local replay loader.</p>
+          </article>
+          <article class="card">
+            <span class="card-tag blue">DATA ENGINE</span>
+            <h3>MT5 Bridge + Biquote Failover</h3>
+            <p>Read-only Windows Python MT5 bridge pulling up to 99,999 real historical candles per symbol with automatic failover, stale/closed detection, and 53 mapped symbols.</p>
+          </article>
+          <article class="card">
+            <span class="card-tag">RECORDER</span>
+            <h3>Persistent Local L2 Collector</h3>
+            <p>Background Node.js collector runs independently of the browser, storing gzip-compressed JSONL depth snapshots locally with retention and disk-cap pruning.</p>
+          </article>
+          <article class="card">
+            <span class="card-tag proxy">CALENDAR · BST</span>
+            <h3>Multi-Currency Economic Calendar</h3>
+            <p>8 central bank RSS feeds (Fed, ECB, BoE, BoJ, SNB, BoC, RBNZ) + ForexFactory + FOMC 2027 schedule. Red LED blinks 30m before until 10m after high-impact news.</p>
+          </article>
+          <article class="card">
+            <span class="card-tag">SAFETY</span>
+            <h3>Strict Read-Only Architecture</h3>
+            <p>Zero live order execution. Source-isolated order books, honest DIRECT vs PROXY vs UNAVAILABLE labeling, CSP headers, CORS allowlist, and rate limiting.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="feeds">
+      <div class="wrap">
+        <div class="sec-head">
+          <div>
+            <h2>Live Order-Book Data Matrix</h2>
+            <p>Real-time telemetry from <code>/api/orderflow/status</code> and <code>/api/orderflow/sources</code> — zero fabricated liquidity.</p>
+          </div>
+          <span class="mono" style="font-size:12px;color:var(--muted)" id="feedsUpdated">Updating...</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Market</th>
+                <th>Source</th>
+                <th>Type</th>
+                <th>Status</th>
+                <th>Bid / Ask Levels</th>
+                <th>Updates</th>
+              </tr>
+            </thead>
+            <tbody id="feedsBody">
+              <tr><td colspan="6" style="color:var(--muted)">Loading live feed status...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="calendar">
+      <div class="wrap">
+        <div class="sec-head">
+          <div>
+            <h2>Upcoming High-Impact News (BST · UTC+6)</h2>
+            <p>Live schedule pulled directly from <code>/api/calendar</code>.</p>
+          </div>
+        </div>
+        <div class="news-list" id="newsGrid">
+          <div class="news-card"><div class="news-title" style="color:var(--muted)">Loading calendar...</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="principles">
+      <div class="wrap">
+        <div class="grid-3">
+          <div class="card">
+            <span class="card-tag">ZERO FAKE DATA</span>
+            <h3>Direct vs Proxy Clarity</h3>
+            <p>Direct crypto order books (Binance, Bybit, OKX) are clearly distinguished from the PAXGUSDT gold proxy. Unsupported CME/JPX markets display honest UNAVAILABLE ($0).</p>
+          </div>
+          <div class="card">
+            <span class="card-tag blue">LOCAL FIRST</span>
+            <h3>No Vendor Lock-In</h3>
+            <p>Pure ESM Node.js (&gt;=20) with zero npm runtime dependencies. Works on localhost alongside MT5 Desktop or deployed via cPanel.</p>
+          </div>
+          <div class="card">
+            <span class="card-tag">DATA ONLY</span>
+            <h3>Built for Analysis</h3>
+            <p>Strictly analysis and journaling. Paper risk planning stays local in your browser; no broker order execution endpoints exist.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-in">
+      <span><strong>R007K17</strong> · Read-Only Market &amp; Order Flow Terminal</span>
+      <span><a href="/">Chart Terminal</a> · <a href="/home">Home</a> · <a href="https://github.com/r007k17404/r007k17" target="_blank" rel="noopener">GitHub</a></span>
+    </div>
+  </footer>
+
+  <script>
+    (async function bootHome() {
+      const byId = (id) => document.getElementById(id);
+
+      try {
+        const [health, ofStatus, ofSources, cal] = await Promise.all([
+          fetch('/api/health').then((r) => r.json()).catch(() => null),
+          fetch('/api/orderflow/status').then((r) => r.json()).catch(() => null),
+          fetch('/api/orderflow/sources').then((r) => r.json()).catch(() => null),
+          fetch('/api/calendar').then((r) => r.json()).catch(() => null),
+        ]);
+
+        if (health && health.ok) {
+          byId('sysTxt').textContent = 'SYSTEM LIVE';
+        } else {
+          byId('sysTxt').textContent = 'OFFLINE';
+          byId('sysDot').style.background = '#ff3b69';
+        }
+
+        const liveSources = ofStatus?.status?.sources || [];
+        const bySourceId = new Map(liveSources.map((s) => [s.sourceId, s]));
+        const liveCount = liveSources.filter((s) => s.state === 'LIVE').length;
+        byId('mFeeds').textContent = `${liveCount}/${liveSources.length || 5}`;
+        byId('mDisk').textContent = ofStatus?.diskUsedMb != null ? `${ofStatus.diskUsedMb} MB` : '0 MB';
+        if (ofStatus?.status?.updatedAt) {
+          byId('feedsUpdated').textContent = `Updated ${new Date(ofStatus.status.updatedAt).toISOString().slice(11, 19)} UTC`;
+        }
+
+        const reg = ofSources?.sources || [];
+        const rows = reg.map((src) => {
+          const live = bySourceId.get(src.sourceId);
+          const typeCls = src.type === 'DIRECT' ? 'direct' : (src.type === 'PROXY' ? 'proxy' : 'unavail');
+          const stTxt = live ? live.state : (src.status === 'UNAVAILABLE' ? 'UNAVAILABLE' : src.status);
+          const stCls = stTxt === 'LIVE' ? 'direct' : (src.type === 'PROXY' ? 'proxy' : 'unavail');
+          const depthTxt = live ? `${live.bidLevels} / ${live.askLevels}` : (src.maxDepth ? `up to ${src.maxDepth}` : '—');
+          const updTxt = live ? live.updatesApplied.toLocaleString() : '—';
+          return `<tr>
+            <td><strong>${src.market}</strong></td>
+            <td>${src.label}</td>
+            <td><span class="badge ${typeCls}">${src.type}</span></td>
+            <td><span class="badge ${stCls}">${stTxt}</span></td>
+            <td class="mono">${depthTxt}</td>
+            <td class="mono">${updTxt}</td>
+          </tr>`;
+        }).join('');
+        if (rows) byId('feedsBody').innerHTML = rows;
+
+        const events = Array.isArray(cal?.events) ? cal.events : [];
+        const high = events.filter((e) => e.impact === 'High');
+        byId('mNews').textContent = String(high.length);
+        const now = Date.now();
+        const upcoming = high
+          .filter((e) => e.time_utc && Date.parse(e.time_utc) >= now - 10 * 60_000)
+          .sort((a, b) => Date.parse(a.time_utc) - Date.parse(b.time_utc))
+          .slice(0, 4);
+
+        const newsEl = byId('newsGrid');
+        if (upcoming.length) {
+          newsEl.innerHTML = upcoming.map((ev) => `
+            <article class="news-card">
+              <div class="news-top">
+                <span><span class="impact-dot high"></span>${ev.currency}</span>
+                <span>${ev.date_bst || ''} ${ev.time_bst || ''}</span>
+              </div>
+              <div class="news-title">${ev.event}</div>
+            </article>
+          `).join('');
+        } else {
+          newsEl.innerHTML = '<div class="news-card"><div class="news-title" style="color:var(--muted)">No upcoming High-impact events in current window.</div></div>';
+        }
+      } catch {
+        // Keep clean placeholders on partial failure
+      }
+
+      try {
+        const btc = await fetch('/api/mt5/candles?symbol=BTCUSD&timeframe=M5&count=1').then((r) => r.json());
+        if (btc?.ok && btc.price) {
+          byId('mBtcPrice').textContent = Number(btc.price).toLocaleString(undefined, { maximumFractionDigits: 2 });
+        }
+      } catch {
+        // MT5 optional when running headless
+      }
+    })();
+  </script>
+</body>
+</html>
