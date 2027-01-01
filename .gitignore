@@ -12,7 +12,9 @@ logs/
 *.log
 *.pid
 
-# Local databases
+# Local databases & recorded orderflow segments
+data/orderflow/
+data/paper_state.json
 *.db
 *.db-journal
 *.sqlite

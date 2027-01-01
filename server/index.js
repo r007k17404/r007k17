@@ -6,6 +6,7 @@ import { loadConfig, renderRuntimeJs, ROOT_DIR } from './config.js';
 import { createCalendarService } from './routes/calendar.js';
 import { createMarketHandler } from './routes/market.js';
 import { createMt5ProxyHandler } from './routes/mt5Proxy.js';
+import { createOrderFlowHandler } from './routes/orderflow.js';
 import { createPaperHandler } from './routes/paper.js';
 import {
   applyCorsHeaders,
@@ -77,6 +78,7 @@ export function createAppServer(config = loadConfig()) {
   const handleMt5Proxy = createMt5ProxyHandler(config);
   const calendarSvc = createCalendarService(config);
   const handleMarket = createMarketHandler();
+  const handleOrderFlow = createOrderFlowHandler();
   const handlePaper = createPaperHandler();
 
   const server = http.createServer(async (req, res) => {
@@ -167,6 +169,11 @@ export function createAppServer(config = loadConfig()) {
           items: filtered,
           calendar: cal,
         });
+        return;
+      }
+
+      if (pathname.startsWith('/api/orderflow/')) {
+        await handleOrderFlow(req, res, urlObj);
         return;
       }
 

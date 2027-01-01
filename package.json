@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "node --watch server/index.js",
     "start": "node server/index.js",
+    "collector": "node server/orderflow/collector.js",
     "test": "node --test"
   },
   "author": "r007k17404",
