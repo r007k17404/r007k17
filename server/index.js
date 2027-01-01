@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadConfig, renderRuntimeJs, ROOT_DIR } from './config.js';
+import { createAuthHandler } from './routes/auth.js';
 import { createCalendarService } from './routes/calendar.js';
 import { createMarketHandler } from './routes/market.js';
 import { createMt5ProxyHandler } from './routes/mt5Proxy.js';
@@ -75,6 +76,7 @@ export function createAppServer(config = loadConfig()) {
     windowMs: config.rateLimitWindowMs,
     maxRequests: config.rateLimitMaxRequests,
   });
+  const handleAuth = createAuthHandler();
   const handleMt5Proxy = createMt5ProxyHandler(config);
   const calendarSvc = createCalendarService(config);
   const handleMarket = createMarketHandler();
@@ -169,6 +171,11 @@ export function createAppServer(config = loadConfig()) {
           items: filtered,
           calendar: cal,
         });
+        return;
+      }
+
+      if (pathname.startsWith('/api/auth/')) {
+        await handleAuth(req, res, urlObj);
         return;
       }
 

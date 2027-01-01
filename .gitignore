@@ -15,6 +15,8 @@ logs/
 # Local databases & recorded orderflow segments
 data/orderflow/
 data/paper_state.json
+data/users.json
+data/sessions.json
 *.db
 *.db-journal
 *.sqlite

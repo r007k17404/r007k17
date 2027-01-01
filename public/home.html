@@ -24,7 +24,11 @@
       </nav>
       <div class="nav-spacer"></div>
       <span class="live-pill"><span class="live-dot" id="sysDot"></span><span id="sysTxt">SYNCING</span></span>
-      <a class="btn btn-primary" href="/">Launch Terminal →</a>
+      <span class="auth-nav" id="authNav">
+        <button type="button" class="btn" id="openLoginBtn">Sign In</button>
+        <button type="button" class="btn btn-primary" id="openSignupBtn">Sign Up</button>
+      </span>
+      <a class="btn" href="/">Terminal →</a>
     </div>
   </header>
 
@@ -177,6 +181,35 @@
       <span><a href="/">Terminal</a> · <a href="/home">Home</a> · Zero Subscription · Data Only</span>
     </div>
   </footer>
+
+  <dialog class="auth-modal" id="authModal" aria-labelledby="authModalTitle">
+    <div class="auth-head">
+      <h2 id="authModalTitle">Welcome to R007K17</h2>
+      <button type="button" class="auth-close" id="authCloseBtn" aria-label="Close">✕</button>
+    </div>
+    <div class="auth-body">
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="auth-tab active" data-auth-mode="login">Sign In</button>
+        <button type="button" class="auth-tab" data-auth-mode="signup">Create Account</button>
+      </div>
+      <form id="authForm" novalidate>
+        <div class="auth-field" id="authNameWrap" hidden>
+          <label for="authName">Full Name</label>
+          <input type="text" id="authName" name="name" autocomplete="name" placeholder="TI Rafi">
+        </div>
+        <div class="auth-field">
+          <label for="authEmail">Email</label>
+          <input type="email" id="authEmail" name="email" autocomplete="email" required placeholder="you@domain.com">
+        </div>
+        <div class="auth-field">
+          <label for="authPass">Password</label>
+          <input type="password" id="authPass" name="password" autocomplete="current-password" required minlength="6" placeholder="Min. 6 characters">
+        </div>
+        <div class="auth-err" id="authErr" role="alert"></div>
+        <button type="submit" class="btn btn-primary auth-submit" id="authSubmitBtn">Sign In</button>
+      </form>
+    </div>
+  </dialog>
 
   <script>
     const TAB_DATA = {
@@ -416,6 +449,91 @@
         drawMiniChart(btc.candles);
         byId('pvLeft').textContent = `Live MT5 · ${btc.candles.length} × 5m candles`;
       }
+
+      // ── User Auth (Sign In / Sign Up / Logout) ──
+      const modal = byId('authModal');
+      const authForm = byId('authForm');
+      const authNameWrap = byId('authNameWrap');
+      const authName = byId('authName');
+      const authEmail = byId('authEmail');
+      const authPass = byId('authPass');
+      const authErr = byId('authErr');
+      const authSubmitBtn = byId('authSubmitBtn');
+      const authNav = byId('authNav');
+      let authMode = 'login';
+
+      const setAuthMode = (mode) => {
+        authMode = mode === 'signup' ? 'signup' : 'login';
+        authNameWrap.hidden = authMode !== 'signup';
+        authPass.autocomplete = authMode === 'signup' ? 'new-password' : 'current-password';
+        authSubmitBtn.textContent = authMode === 'signup' ? 'Create Account' : 'Sign In';
+        byId('authModalTitle').textContent = authMode === 'signup' ? 'Create your R007K17 account' : 'Welcome back';
+        authErr.textContent = '';
+        modal.querySelectorAll('[data-auth-mode]').forEach((b) => b.classList.toggle('active', b.dataset.authMode === authMode));
+      };
+
+      const openAuth = (mode) => {
+        setAuthMode(mode);
+        modal.showModal();
+        (mode === 'signup' ? authName : authEmail).focus();
+      };
+
+      const renderAuthNav = (user) => {
+        if (user) {
+          const initial = (user.name || user.email || 'U').trim().slice(0, 1).toUpperCase();
+          authNav.innerHTML = `
+            <span class="user-chip"><span class="user-avatar">${initial}</span><span>${user.name}</span></span>
+            <button type="button" class="btn" id="logoutBtn">Logout</button>
+          `;
+          byId('logoutBtn').addEventListener('click', async () => {
+            await fetch('/api/auth/logout', { method: 'POST' });
+            renderAuthNav(null);
+          });
+        } else {
+          authNav.innerHTML = `
+            <button type="button" class="btn" id="openLoginBtn">Sign In</button>
+            <button type="button" class="btn btn-primary" id="openSignupBtn">Sign Up</button>
+          `;
+          byId('openLoginBtn').addEventListener('click', () => openAuth('login'));
+          byId('openSignupBtn').addEventListener('click', () => openAuth('signup'));
+        }
+      };
+
+      byId('authCloseBtn').addEventListener('click', () => modal.close());
+      modal.addEventListener('click', (e) => { if (e.target === modal) modal.close(); });
+      modal.querySelectorAll('[data-auth-mode]').forEach((b) => b.addEventListener('click', () => setAuthMode(b.dataset.authMode)));
+
+      authForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        authErr.textContent = '';
+        authSubmitBtn.disabled = true;
+        try {
+          const url = authMode === 'signup' ? '/api/auth/signup' : '/api/auth/login';
+          const payload = authMode === 'signup'
+            ? { name: authName.value.trim(), email: authEmail.value.trim(), password: authPass.value }
+            : { email: authEmail.value.trim(), password: authPass.value };
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) {
+            authErr.textContent = data.error || 'Authentication failed.';
+            return;
+          }
+          authForm.reset();
+          modal.close();
+          renderAuthNav(data.user);
+        } catch {
+          authErr.textContent = 'Network error. Please try again.';
+        } finally {
+          authSubmitBtn.disabled = false;
+        }
+      });
+
+      const me = await fetch('/api/auth/me').then((r) => r.json()).catch(() => null);
+      renderAuthNav(me?.authenticated ? me.user : null);
     })();
   </script>
 </body>
