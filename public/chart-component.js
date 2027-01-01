@@ -885,7 +885,7 @@
       const len = this.data.length;
       if (!len) { this.offsetFromEnd = 0; return; }
       const minVis = Math.min(2, len);
-      const maxVis = Math.max(minVis, Math.min(320, len + 40));
+      const maxVis = Math.max(minVis, Math.min(5000, len + 200));
       this.visibleCount = Math.round(Math.max(minVis, Math.min(maxVis, this.visibleCount)));
       const minOffset = -Math.floor(this.visibleCount * 0.72); // drag latest bar freely left into chart!
       const minOnScreen = Math.min(len, Math.max(2, Math.floor(this.visibleCount * 0.15)));
@@ -1630,7 +1630,7 @@
       const old = this.visibleCount;
       const ratio = Math.max(0, Math.min(1, (p.x - this.layout.left) / Math.max(1, this.layout.plotW)));
       const minVis = Math.min(2, this.data.length);
-      const maxVis = Math.max(minVis, Math.min(320, this.data.length + 40));
+      const maxVis = Math.max(minVis, Math.min(5000, this.data.length + 200));
       // Smooth proportional zoom while keeping visibleCount an exact integer for bar indexing
       const rawNext = old * Math.exp(Math.max(-180, Math.min(180, e.deltaY)) * 0.0014);
       let next = Math.round(rawNext);
