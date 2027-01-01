@@ -127,6 +127,71 @@ export function parseRssItems(xml, feedMeta, limit = 15) {
   return items;
 }
 
+const MONTH_MAP = Object.freeze({
+  january: 0, february: 1, march: 2, april: 3, may: 4, june: 5,
+  july: 6, august: 7, september: 8, october: 9, november: 10, december: 11,
+});
+
+export function parseFomcScheduleHtml(html, targetYear = new Date().getUTCFullYear()) {
+  const marker = `${targetYear} FOMC Meetings`;
+  const idx = html.indexOf(marker);
+  if (idx < 0) return [];
+  const nextYearIdx = html.indexOf(`${targetYear - 1} FOMC Meetings`, idx + marker.length);
+  const section = html.slice(idx, nextYearIdx > idx ? nextYearIdx : idx + 20_000);
+
+  const items = [];
+  const regex = /fomc-meeting__month[^>]*><strong>([A-Za-z]+)<\/strong><\/div>[\s\S]*?fomc-meeting__date[^>]*>([^<]+)<\/div>/gi;
+  let match;
+  while ((match = regex.exec(section)) !== null) {
+    const monthName = match[1].trim().toLowerCase();
+    const dateRange = match[2].trim();
+    const monthIdx = MONTH_MAP[monthName];
+    if (monthIdx === undefined) continue;
+    const nums = dateRange.match(/\d+/g);
+    if (!nums || !nums.length) continue;
+    const decisionDay = Number.parseInt(nums[nums.length - 1], 10);
+    // FOMC statement is released at 14:00 ET (19:00 UTC in standard time / 18:00 UTC in DST)
+    const isDst = monthIdx >= 2 && monthIdx <= 10;
+    const dt = new Date(Date.UTC(targetYear, monthIdx, decisionDay, isDst ? 18 : 19, 0, 0));
+    const bst = formatToBst(dt);
+    const hasSep = dateRange.includes('*');
+    const title = hasSep ? 'FOMC Rate Decision & Economic Projections (SEP)' : 'FOMC Interest Rate Decision & Statement';
+    items.push({
+      id: `fomc:${targetYear}-${monthIdx + 1}-${decisionDay}`,
+      kind: 'scheduled_policy',
+      event: title,
+      title,
+      currency: 'USD',
+      related_pairs: CURRENCY_PAIRS_MAP.USD,
+      impact: 'High',
+      time_utc: bst.iso,
+      time_bst: bst.labelBst,
+      previous: '—',
+      forecast: '—',
+      actual: dt.getTime() > Date.now() ? 'Scheduled' : 'Released',
+      source: 'Federal Reserve FOMC Calendar',
+      url: 'https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm',
+    });
+  }
+  return items;
+}
+
+async function fetchOfficialFomcSchedule() {
+  try {
+    const res = await fetch('https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm', {
+      headers: { Accept: 'text/html', 'User-Agent': 'R007K17-Terminal/1.0' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return { ok: false, items: [], error: `HTTP ${res.status}` };
+    const html = await res.text();
+    const year = new Date().getUTCFullYear();
+    const items = parseFomcScheduleHtml(html, year);
+    return { ok: true, items, error: null };
+  } catch (err) {
+    return { ok: false, items: [], error: err?.message || 'FOMC schedule unreachable' };
+  }
+}
+
 async function fetchRss(feedMeta) {
   try {
     const res = await fetch(feedMeta.url, {
@@ -205,14 +270,15 @@ export function createCalendarService(config) {
       return { ...cache.payload, cached: true };
     }
 
-    const [fmpRes, ...rssRes] = await Promise.all([
+    const [fmpRes, fomcRes, ...rssRes] = await Promise.all([
       fetchFmp(config),
+      fetchOfficialFomcSchedule(),
       ...OFFICIAL_RSS_FEEDS.map(fetchRss),
     ]);
 
     const seen = new Set();
     const combined = [];
-    for (const item of [...fmpRes.items, ...rssRes.flatMap((r) => r.items)]) {
+    for (const item of [...fmpRes.items, ...fomcRes.items, ...rssRes.flatMap((r) => r.items)]) {
       const key = `${item.currency}|${(item.event || '').toLowerCase()}|${(item.time_utc || '').slice(0, 16)}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -221,7 +287,7 @@ export function createCalendarService(config) {
     combined.sort((a, b) => (b.time_utc || '').localeCompare(a.time_utc || ''));
 
     const nowBst = formatToBst(new Date(now), config.calendarTimezone);
-    const upcomingHigh = fmpRes.items
+    const upcomingHigh = [...fmpRes.items, ...fomcRes.items]
       .filter((e) => e.impact === 'High' && (e.time_utc || '') > (nowBst.iso || ''))
       .sort((a, b) => (a.time_utc || '').localeCompare(b.time_utc || ''));
 
