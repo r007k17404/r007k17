@@ -884,8 +884,8 @@
     clampView() {
       const len = this.data.length;
       if (!len) { this.offsetFromEnd = 0; return; }
-      const minVis = Math.min(10, len);
-      const maxVis = Math.max(minVis, Math.min(180, len + 40));
+      const minVis = Math.min(4, len);
+      const maxVis = Math.max(minVis, Math.min(260, len + 40));
       this.visibleCount = Math.max(minVis, Math.min(maxVis, this.visibleCount));
       const minOffset = -Math.floor(this.visibleCount * 0.72); // drag latest bar freely left into chart!
       const minOnScreen = Math.min(len, Math.max(6, Math.floor(this.visibleCount * 0.15)));
@@ -1627,9 +1627,12 @@
       const p = this.pointerPoint(e);
       const old = this.visibleCount;
       const ratio = Math.max(0, Math.min(1, (p.x - this.layout.left) / Math.max(1, this.layout.plotW)));
-      const minVis = Math.min(10, this.data.length);
-      const maxVis = Math.max(minVis, Math.min(180, this.data.length + 40));
-      const next = Math.max(minVis, Math.min(maxVis, Math.round(old * (e.deltaY < 0 ? 0.86 : 1.16))));
+      const minVis = Math.min(4, this.data.length);
+      const maxVis = Math.max(minVis, Math.min(260, this.data.length + 40));
+      let next = Math.round(old * (e.deltaY < 0 ? 0.84 : 1.18));
+      if (e.deltaY < 0 && next === old) next = old - 1;
+      if (e.deltaY > 0 && next === old) next = old + 1;
+      next = Math.max(minVis, Math.min(maxVis, next));
       const end = this.data.length - this.offsetFromEnd;
       const anchor = end - old + ratio * old;
       this.visibleCount = next;
@@ -2192,7 +2195,7 @@
       }
 
       const step = plotW / Math.max(1, this.visibleCount);
-      const candleW = Math.max(1.5, Math.min(48, step * 0.74));
+      const candleW = Math.max(1.5, step * 0.84);
       this.layout = { W, H, left, top, rightW, bottomH, plotW, plotH, plotRight, plotBottom, start, end, lo, hi, step, candleW, refPrice };
 
       // 1b. Market Sessions High/Low Boxes (bounded to real session High & Low, NOT full-screen!)
