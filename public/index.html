@@ -290,8 +290,8 @@
       </div>
       </div><!-- /#chartGrid -->
 
-      <!-- Bottom Range & Scale Bar (32px) -->
-      <div class="tv-bottom-bar" role="toolbar" aria-label="Chart navigation">
+      <!-- Bottom Range & Scale Bar (collapsed — controls merged into bottom dock below) -->
+      <div class="tv-bottom-bar" role="toolbar" aria-label="Chart navigation" hidden>
         <button type="button" class="tv-range-btn" data-range="30" title="Show 30 bars">30B</button>
         <button type="button" class="tv-range-btn active" data-range="65" title="Show 65 bars">65B</button>
         <button type="button" class="tv-range-btn" data-range="all" title="Show all loaded bars">All</button>
@@ -300,12 +300,6 @@
         <button type="button" class="tv-range-btn hide-xs" id="panRightBtn" title="Scroll right">›</button>
         <button type="button" class="tv-range-btn hide-xs" id="zoomInBtn" title="Zoom in">+</button>
         <button type="button" class="tv-range-btn hide-xs" id="zoomOutBtn" title="Zoom out">−</button>
-        <span class="tv-bottom-spacer"></span>
-        <span id="barDepthHint" style="color:var(--tv-muted);font-size:10px;padding:0 6px" class="hide-xs">0 bars</span>
-        <button type="button" class="tv-clock" id="tzToggleBtn" title="Toggle UTC / Local timezone">--:--:-- UTC</button>
-        <button type="button" class="tv-range-btn" id="scalePctBtn" title="Percent scale (Alt+P)">%</button>
-        <button type="button" class="tv-range-btn" id="scaleLogBottomBtn" title="Log scale (Alt+L)">log</button>
-        <button type="button" class="tv-range-btn active" id="scaleAutoBottomBtn" title="Auto scale (Alt+A)">auto</button>
       </div>
 
       <!-- Collapsible Bottom Workspace Dock (TradingView Supercharts!) -->
@@ -314,6 +308,11 @@
           <button type="button" class="tv-dock-tab" data-dock-tab="trading">Trading Panel</button>
           <button type="button" class="tv-dock-tab" data-dock-tab="pine">Pine Editor</button>
           <span class="tv-bottom-spacer"></span>
+          <span id="barDepthHint" style="color:var(--tv-muted);font-size:10px;padding:0 6px" class="hide-xs">0 bars</span>
+          <button type="button" class="tv-clock" id="tzToggleBtn" title="Toggle UTC / Local timezone">--:--:-- UTC</button>
+          <button type="button" class="tv-range-btn" id="scalePctBtn" title="Percent scale (Alt+P)">%</button>
+          <button type="button" class="tv-range-btn" id="scaleLogBottomBtn" title="Log scale (Alt+L)">log</button>
+          <button type="button" class="tv-range-btn active" id="scaleAutoBottomBtn" title="Auto scale (Alt+A)">auto</button>
           <button type="button" class="tv-dock-tab" id="dockCollapseBtn" title="Collapse bottom panel" hidden>⌄</button>
         </div>
         <div class="tv-dock-body" id="dockBody" hidden>

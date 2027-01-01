@@ -388,14 +388,20 @@ details.ec-ev>summary:hover {
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.50), var(--lg-rim) !important;
 }
 
-/* Hide legacy bottom-left 30B / 65B / All / pan / zoom controls per user request */
-.tv-bottom-bar [data-range],
-.tv-bottom-bar .tv-sep,
-.tv-bottom-bar #panLeftBtn,
-.tv-bottom-bar #panRightBtn,
-.tv-bottom-bar #zoomInBtn,
-.tv-bottom-bar #zoomOutBtn {
+/* Merge bottom bar controls into dock strip and remove blank 32px row */
+.tv-center {
+  grid-template-rows: minmax(0, 1fr) 0px auto !important;
+}
+.tv-bottom-bar {
   display: none !important;
+  height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
+.tv-dock-tabs {
+  align-items: center !important;
+  gap: 2px;
+  padding-right: 6px;
 }
 
 /* Drawing tool glass effect disabled per user preference */
