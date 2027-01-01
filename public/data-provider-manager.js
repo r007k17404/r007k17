@@ -17,7 +17,7 @@
     autoFailover: true,
     staleAfterSeconds: 30,
     recoveryStabilitySeconds: 15,
-    historyLimit: 5000,
+    historyLimit: 99999,
     historyStart: "",
     historyEnd: "",
   };
@@ -114,14 +114,14 @@
         s.autoFailover = Boolean(s.autoFailover);
         s.staleAfterSeconds = clampNumber(s.staleAfterSeconds, 5, 600, DEFAULT_SETTINGS.staleAfterSeconds);
         s.recoveryStabilitySeconds = clampNumber(s.recoveryStabilitySeconds, 5, 300, DEFAULT_SETTINGS.recoveryStabilitySeconds);
-        s.historyLimit = clampNumber(s.historyLimit, 50, 100000, DEFAULT_SETTINGS.historyLimit);
-        // One-time upgrade from legacy 500/2000 defaults to 5000 without overriding custom values.
-        if (!raw.historyLimitMigrated5000 && (s.historyLimit === 500 || s.historyLimit === 2000)) {
+        s.historyLimit = clampNumber(s.historyLimit, 50, 99999, DEFAULT_SETTINGS.historyLimit);
+        // One-time upgrade to maximum safe MT5 bars (99,999)
+        if (!raw.historyLimitMigratedMax99k && s.historyLimit <= 5000) {
           s.historyLimit = DEFAULT_SETTINGS.historyLimit;
-          s.historyLimitMigrated5000 = true;
+          s.historyLimitMigratedMax99k = true;
           try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch {}
-        } else if (!raw.historyLimitMigrated5000) {
-          s.historyLimitMigrated5000 = true;
+        } else if (!raw.historyLimitMigratedMax99k) {
+          s.historyLimitMigratedMax99k = true;
         }
         s.historyStart = typeof s.historyStart === "string" ? s.historyStart.trim() : "";
         s.historyEnd = typeof s.historyEnd === "string" ? s.historyEnd.trim() : "";

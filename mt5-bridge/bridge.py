@@ -266,12 +266,15 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 tf_key = (qs.get("timeframe") or ["M15"])[0].upper()
                 count_raw = (qs.get("count") or qs.get("limit") or ["5000"])[0]
                 offset_raw = (qs.get("offset") or ["0"])[0]
+                term = mt5.terminal_info()
+                maxbars = int(term.maxbars) if (term and hasattr(term, "maxbars")) else 100000
+                safe_max = max(10, maxbars - 1) if maxbars > 0 else 99999
                 try:
-                    count = max(10, min(5000, int(count_raw)))
+                    count = max(10, min(safe_max, int(count_raw)))
                 except ValueError:
-                    count = 5000
+                    count = min(5000, safe_max)
                 try:
-                    offset = max(0, min(50000, int(offset_raw)))
+                    offset = max(0, min(500000, int(offset_raw)))
                 except ValueError:
                     offset = 0
 
@@ -342,7 +345,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     return
                 term = mt5.terminal_info()
                 maxbars = int(term.maxbars) if (term and hasattr(term, "maxbars")) else 100000
-                rates = mt5.copy_rates_from_pos(resolved, tf, 0, 50000)
+                probe = max(1000, maxbars - 1) if maxbars > 0 else 99999
+                rates = mt5.copy_rates_from_pos(resolved, tf, 0, probe)
                 depth = len(rates) if rates is not None else 0
                 oldest_iso = to_iso_utc(int(rates[0]["time"])) if depth > 0 else None
                 newest_iso = to_iso_utc(int(rates[-1]["time"])) if depth > 0 else None
