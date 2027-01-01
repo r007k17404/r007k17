@@ -196,9 +196,16 @@ async function fetchOfficialFomcSchedule() {
   }
 }
 
+let ffCache = { at: 0, items: [], status: 'IDLE', error: null };
+const FF_CACHE_TTL_MS = 15 * 60_000; // 15 min cache prevents HTTP 429 rate-limits
+
 async function fetchForexFactoryFeed() {
   if (!FF_MIRROR_ENABLED) {
     return { enabled: false, status: 'DISABLED', count: 0, error: null, items: [] };
+  }
+  const now = Date.now();
+  if (ffCache.items.length && now - ffCache.at < FF_CACHE_TTL_MS) {
+    return { enabled: true, status: 'LIVE', count: ffCache.items.length, error: null, items: ffCache.items };
   }
   const items = [];
   let lastError = null;
@@ -243,13 +250,15 @@ async function fetchForexFactoryFeed() {
       lastError = err?.message || 'FF feed unreachable';
     }
   }
-  return {
-    enabled: true,
-    status: items.length ? 'LIVE' : 'ERROR',
-    count: items.length,
-    error: items.length ? null : lastError,
-    items,
-  };
+  if (items.length) {
+    ffCache = { at: now, items, status: 'LIVE', error: null };
+    return { enabled: true, status: 'LIVE', count: items.length, error: null, items };
+  }
+  // Keep previous good items on HTTP 429 so UI never goes blank
+  if (ffCache.items.length) {
+    return { enabled: true, status: 'LIVE_CACHED', count: ffCache.items.length, error: lastError, items: ffCache.items };
+  }
+  return { enabled: true, status: 'ERROR', count: 0, error: lastError, items: [] };
 }
 
 async function fetchRss(feedMeta) {
