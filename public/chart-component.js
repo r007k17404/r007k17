@@ -886,11 +886,11 @@
       if (!len) { this.offsetFromEnd = 0; return; }
       const minVis = Math.min(2, len);
       const maxVis = Math.max(minVis, Math.min(320, len + 40));
-      this.visibleCount = Math.max(minVis, Math.min(maxVis, this.visibleCount));
+      this.visibleCount = Math.round(Math.max(minVis, Math.min(maxVis, this.visibleCount)));
       const minOffset = -Math.floor(this.visibleCount * 0.72); // drag latest bar freely left into chart!
-      const minOnScreen = Math.min(len, Math.max(6, Math.floor(this.visibleCount * 0.15)));
+      const minOnScreen = Math.min(len, Math.max(2, Math.floor(this.visibleCount * 0.15)));
       const maxOffset = Math.max(0, len - minOnScreen);
-      this.offsetFromEnd = Math.max(minOffset, Math.min(maxOffset, this.offsetFromEnd));
+      this.offsetFromEnd = Math.round(Math.max(minOffset, Math.min(maxOffset, this.offsetFromEnd)));
     }
 
     setChartType(type) {
@@ -1631,9 +1631,12 @@
       const ratio = Math.max(0, Math.min(1, (p.x - this.layout.left) / Math.max(1, this.layout.plotW)));
       const minVis = Math.min(2, this.data.length);
       const maxVis = Math.max(minVis, Math.min(320, this.data.length + 40));
-      // Smooth exponential float zoom (TradingView-like feel for mouse wheel & trackpad)
-      const zoomFactor = Math.exp(Math.max(-180, Math.min(180, e.deltaY)) * 0.0014);
-      const next = Math.max(minVis, Math.min(maxVis, old * zoomFactor));
+      // Smooth proportional zoom while keeping visibleCount an exact integer for bar indexing
+      const rawNext = old * Math.exp(Math.max(-180, Math.min(180, e.deltaY)) * 0.0014);
+      let next = Math.round(rawNext);
+      if (e.deltaY < 0 && next >= old) next = old - 1;
+      if (e.deltaY > 0 && next <= old) next = old + 1;
+      next = Math.max(minVis, Math.min(maxVis, next));
       const end = this.data.length - this.offsetFromEnd;
       const anchor = end - old + ratio * old;
       this.visibleCount = next;
