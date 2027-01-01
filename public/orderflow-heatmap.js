@@ -111,24 +111,25 @@
     },
   };
 
-  // Thermal palette (Screenshot 2 & 4): dark void -> blue -> cyan -> yellow -> bright red wall
+  // High-contrast Bookmap/ATAS Thermal palette with power-curve wall separation
   function thermalColor(ratio) {
-    const t = Math.max(0, Math.min(1, ratio));
-    if (t < 0.14) return null;
-    if (t < 0.36) {
-      const k = (t - 0.14) / 0.22;
-      return `rgba(${Math.round(8 + 14 * k)}, ${Math.round(35 + 85 * k)}, ${Math.round(92 + 125 * k)}, ${0.46 + 0.32 * k})`;
+    const raw = Math.max(0, Math.min(1, ratio));
+    if (raw < 0.12) return null;
+    const t = Math.pow(raw, 1.25); // suppress noise, ignite real walls
+    if (t < 0.28) {
+      const k = (t - 0.12) / 0.16;
+      return `rgba(${Math.round(6 + 10 * k)}, ${Math.round(28 + 68 * k)}, ${Math.round(78 + 128 * k)}, ${0.22 + 0.36 * k})`;
     }
-    if (t < 0.58) {
-      const k = (t - 0.36) / 0.22;
-      return `rgba(${Math.round(22 + 185 * k)}, ${Math.round(120 + 125 * k)}, ${Math.round(217 - 15 * k)}, ${0.78 + 0.16 * k})`;
+    if (t < 0.52) {
+      const k = (t - 0.28) / 0.24;
+      return `rgba(${Math.round(16 + 145 * k)}, ${Math.round(96 + 148 * k)}, ${Math.round(206 + 38 * k)}, ${0.58 + 0.30 * k})`;
     }
-    if (t < 0.8) {
-      const k = (t - 0.58) / 0.22;
-      return `rgba(${Math.round(207 + 48 * k)}, ${Math.round(245 - 95 * k)}, ${Math.round(202 - 178 * k)}, 0.94)`;
+    if (t < 0.76) {
+      const k = (t - 0.52) / 0.24;
+      return `rgba(${Math.round(161 + 94 * k)}, ${Math.round(244 - 54 * k)}, ${Math.round(244 - 224 * k)}, ${0.88 + 0.08 * k})`;
     }
-    const k = (t - 0.8) / 0.2;
-    return `rgba(255, ${Math.round(150 - 95 * k)}, ${Math.round(24 + 26 * k)}, 0.98)`;
+    const k = (t - 0.76) / 0.24;
+    return `rgba(255, ${Math.round(190 - 150 * k)}, ${Math.round(20 + 48 * k)}, 0.99)`;
   }
 
   // Split Book palette (Screenshot 3): Ask = dark red -> orange -> bright amber; Bid = dark blue -> teal -> bright green
@@ -1126,64 +1127,93 @@
       const slice = this.snapshots.slice(startIdx, endIdx);
       if (!slice.length) return;
 
+      // Deep Bookmap obsidian backdrop
+      ctx.fillStyle = '#03060c';
+      ctx.fillRect(0, 0, histW, chartH);
+
       const colW = histW / Math.max(1, slice.length);
       const rowH = Math.max(2, (this.bucket / Math.max(1e-6, hi - lo)) * chartH);
 
       const vals = [];
       for (const s of slice) for (const [p, q] of s.levels) if (p >= lo && p <= hi && q > 0) vals.push(q);
       vals.sort((a, b) => a - b);
-      const cut95 = vals.length ? vals[Math.floor(vals.length * 0.95)] : 1;
-      const refMax = Math.max(0.01, cut95 / Math.max(0.3, this.intensity * 0.65));
+      const cut97 = vals.length ? vals[Math.floor(vals.length * 0.97)] : 1;
+      const refMax = Math.max(0.01, cut97 / Math.max(0.35, this.intensity * 0.6));
 
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, histW, chartH);
+      ctx.clip();
+
+      // Luminous liquidity ribbons
       for (let i = 0; i < slice.length; i += 1) {
         const s = slice[i];
         const x = i * colW;
         for (const [p, q] of s.levels) {
-          if (p < lo || p > hi) continue;
+          if (p + this.bucket < lo || p > hi) continue;
+          const ratio = q / refMax;
           const col = this.heatPalette === 'split'
-            ? splitBookColor(q / refMax, p >= s.mid)
-            : thermalColor(q / refMax);
+            ? splitBookColor(ratio, p >= s.mid)
+            : thermalColor(ratio);
           if (!col) continue;
+          const y = pToY(p + this.bucket);
           ctx.fillStyle = col;
-          ctx.fillRect(x, pToY(p + this.bucket), colW + 0.6, rowH + 0.5);
+          ctx.fillRect(x, y, colW + 0.7, rowH + 0.4);
+          // Crisp luminous core stripe on major walls (Bookmap/ATAS signature!)
+          if (ratio >= 0.72 && rowH >= 4) {
+            ctx.fillStyle = 'rgba(255,255,255,0.22)';
+            ctx.fillRect(x, y + rowH * 0.35, colW + 0.7, Math.max(1, rowH * 0.3));
+          }
         }
       }
 
-      // Bid/Ask step lines (teal bid, coral ask)
-      ctx.lineWidth = 1.4;
-      ctx.strokeStyle = '#00d09c';
+      // Stepped Bid/Ask NBBO trace lines (exact Bookmap stair-step look!)
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#00e5a3';
       ctx.beginPath();
       slice.forEach((s, i) => {
-        const x = i * colW + colW * 0.5;
+        const x = i * colW;
         const y = pToY(s.bid);
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        if (i === 0) ctx.moveTo(x, y);
+        else { ctx.lineTo(x, pToY(slice[i - 1].bid)); ctx.lineTo(x, y); }
       });
+      ctx.lineTo(histW, pToY(slice[slice.length - 1].bid));
       ctx.stroke();
 
       ctx.strokeStyle = '#ff2e63';
       ctx.beginPath();
       slice.forEach((s, i) => {
-        const x = i * colW + colW * 0.5;
+        const x = i * colW;
         const y = pToY(s.ask);
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        if (i === 0) ctx.moveTo(x, y);
+        else { ctx.lineTo(x, pToY(slice[i - 1].ask)); ctx.lineTo(x, y); }
       });
+      ctx.lineTo(histW, pToY(slice[slice.length - 1].ask));
       ctx.stroke();
 
-      // 3D Two-Tone Pie Trade Bubbles right along the live price trace!
+      // Time-aligned 3D Two-Tone Pie Trade Bubbles pinned directly to exact snapshot timestamp!
       if (this.showBubbles && this.bubbles.length) {
-        const visB = this.bubbles.slice(-Math.min(28, Math.max(8, Math.floor(histW / 28))));
-        const totals = visB.map((b) => b.buyQty + b.sellQty).sort((a, b) => a - b);
+        const tStart = slice[0].t;
+        const tEnd = slice[slice.length - 1].t;
+        const tSpan = Math.max(1, tEnd - tStart);
+        const visB = this.bubbles.filter((b) => b.ts >= tStart - 2000 && b.ts <= tEnd + 2000);
+        const fallback = visB.length ? visB : this.bubbles.slice(-Math.min(20, this.bubbles.length));
+        const totals = fallback.map((b) => b.buyQty + b.sellQty).sort((a, b) => a - b);
         const med = totals.length ? totals[Math.floor(totals.length * 0.5)] : 0.2;
-        const step = histW / Math.max(1, visB.length);
-        visB.forEach((b, i) => {
+
+        fallback.forEach((b, idx) => {
           if (b.price < lo || b.price > hi) return;
           const total = b.buyQty + b.sellQty;
-          const r = Math.max(4.5, Math.min(21, 4.5 + Math.log1p(total / Math.max(0.02, med)) * 6.5));
-          const x = i * step + step * 0.5;
+          const r = Math.max(4.5, Math.min(22, 4.5 + Math.log1p(total / Math.max(0.02, med)) * 6.8));
+          const x = visB.length
+            ? Math.max(4, Math.min(histW - 4, ((b.ts - tStart) / tSpan) * histW))
+            : ((idx + 0.5) / Math.max(1, fallback.length)) * histW;
           const y = pToY(b.price);
           this._drawPieBubble(ctx, x, y, r, b.buyQty, b.sellQty);
         });
       }
+
+      ctx.restore();
     }
 
     _renderFootprint(ctx, histW, chartH, lo, hi, pToY) {
