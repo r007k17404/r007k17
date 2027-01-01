@@ -11,6 +11,7 @@ const OFFICIAL_RSS_FEEDS = Object.freeze([
   { name: "Bank of Japan What's New", currency: 'JPY', url: 'https://www.boj.or.jp/en/rss/whatsnew.xml' },
   { name: 'Swiss National Bank (SNB)', currency: 'CHF', url: 'https://www.snb.ch/public/en/rss/pressrel' },
   { name: 'Bank of Canada (BoC)', currency: 'CAD', url: 'https://www.bankofcanada.ca/content_type/press-releases/feed/' },
+  { name: 'Reserve Bank of New Zealand (RBNZ)', currency: 'NZD', url: 'https://www.rbnz.govt.nz/feeds/news' },
 ]);
 
 const CURRENCY_PAIRS_MAP = Object.freeze({
