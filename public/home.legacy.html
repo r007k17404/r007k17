@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>R007K17 — Command Center for Order Flow &amp; Multi-Market Analysis</title>
+  <link rel="stylesheet" href="/home.css">
+</head>
+<body>
+  <div class="bg-stage" aria-hidden="true"></div>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <header class="nav">
+    <div class="wrap nav-in">
+      <a class="brand" href="/home">
+        <span class="brand-mark">R7</span>
+        <span>R007K17</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#platform">Platform</a>
+        <a href="#feeds">Live L2 Matrix</a>
+        <a href="#calendar">News Radar</a>
+      </nav>
+      <div class="nav-spacer"></div>
+      <span class="live-pill"><span class="live-dot" id="sysDot"></span><span id="sysTxt">SYNCING</span></span>
+      <span class="auth-nav" id="authNav">
+        <button type="button" class="btn" id="openLoginBtn">Sign In</button>
+        <button type="button" class="btn btn-primary" id="openSignupBtn">Sign Up</button>
+      </span>
+      <a class="btn" href="/">Terminal →</a>
+    </div>
+  </header>
+
+  <div class="ticker" aria-label="Live market ticker">
+    <div class="wrap ticker-in" id="tickerBar">
+      <span class="tick"><span class="tick-sym">BTCUSD</span><span class="tick-px" id="tkBTC">—</span><span class="tick-src">MT5</span></span>
+      <span class="tick"><span class="tick-sym">XAUUSD</span><span class="tick-px" id="tkXAU">—</span><span class="tick-src">MT5</span></span>
+      <span class="tick"><span class="tick-sym">EURUSD</span><span class="tick-px" id="tkEUR">—</span><span class="tick-src">MT5</span></span>
+      <span class="tick"><span class="tick-sym">GBPUSD</span><span class="tick-px" id="tkGBP">—</span><span class="tick-src">MT5</span></span>
+      <span class="tick"><span class="tick-sym">US30</span><span class="tick-px" id="tkUS30">—</span><span class="tick-src">MT5</span></span>
+      <span class="tick"><span class="tick-sym">L2 FEEDS</span><span class="tick-px" id="tkL2" style="color:var(--green)">—</span></span>
+      <span class="tick"><span class="tick-sym">RECORDED</span><span class="tick-px" id="tkDisk">—</span></span>
+    </div>
+  </div>
+
+  <main>
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <div class="eyebrow">Institutional Grade · $0 Data Engine · Read-Only</div>
+          <h1><span class="grad">Trade With Precision.</span><br>Built Like Your Dream Terminal.</h1>
+          <p class="hero-sub">
+            One fast, zero-dependency command center combining 99,999 real Exness MT5 candles, 94 TradingView-style tools, live multi-exchange L2 heatmaps &amp; footprints, and a BST economic news radar.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg" href="/">Open Chart Terminal →</a>
+            <a class="btn btn-lg" href="#feeds">Inspect Live L2 Matrix</a>
+          </div>
+          <div class="hero-stats">
+            <div><div class="hstat-val" id="hsFeeds">—</div><div class="hstat-lbl">Live L2 Feeds</div></div>
+            <div><div class="hstat-val">99,999</div><div class="hstat-lbl">Max MT5 Bars</div></div>
+            <div><div class="hstat-val">94</div><div class="hstat-lbl">Drawing Tools</div></div>
+            <div><div class="hstat-val" id="hsDisk">—</div><div class="hstat-lbl">Local Archive</div></div>
+          </div>
+        </div>
+
+        <div class="term-shell" aria-label="Live BTCUSD mini terminal preview">
+          <div class="term-head">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <span class="term-title">BTCUSD</span>
+            <span class="term-sub">5m · Exness MT5 · LIVE</span>
+            <span class="term-price" id="pvPrice">—</span>
+          </div>
+          <div class="term-body">
+            <canvas id="heroChart" width="560" height="332"></canvas>
+            <aside class="term-dom" aria-label="Live BTC depth snapshot">
+              <div>
+                <div class="dom-title">Asks · L2</div>
+                <div id="domAsks"></div>
+              </div>
+              <div class="dom-mid" id="domMid">—</div>
+              <div>
+                <div id="domBids"></div>
+                <div class="dom-title" style="margin:4px 0 0">Bids · L2</div>
+              </div>
+            </aside>
+          </div>
+          <div class="term-foot">
+            <span id="pvLeft">Real MT5 OHLCV · Zero mock candles</span>
+            <span id="pvRight">Binance USD-M L2</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="platform">
+      <div class="wrap">
+        <div class="sec-head">
+          <div>
+            <div class="sec-kicker">Architecture</div>
+            <h2>Built Like a Flagship Trading Desk</h2>
+            <p>Switch modules below to inspect every core subsystem.</p>
+          </div>
+          <div class="tabs" role="tablist" aria-label="Platform modules">
+            <button type="button" class="tab active" data-tab="charts">Chart Engine</button>
+            <button type="button" class="tab" data-tab="orderflow">Order Flow</button>
+            <button type="button" class="tab" data-tab="calendar">News Radar</button>
+            <button type="button" class="tab" data-tab="data">Data &amp; Safety</button>
+          </div>
+        </div>
+        <div class="showcase" id="showcase"></div>
+      </div>
+    </section>
+
+    <section class="sec" id="feeds">
+      <div class="wrap">
+        <div class="sec-head">
+          <div>
+            <div class="sec-kicker">Real-Time Telemetry</div>
+            <h2>Live Order-Book Data Matrix</h2>
+            <p>Strictly source-isolated books. Zero fabricated liquidity.</p>
+          </div>
+          <span class="mono" style="font-size:11.5px;color:var(--muted)" id="feedsUpdated">Updating...</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Market</th>
+                <th>Provider / Venue</th>
+                <th>Type</th>
+                <th>Status</th>
+                <th>Bid / Ask Levels</th>
+                <th>Updates</th>
+              </tr>
+            </thead>
+            <tbody id="feedsBody">
+              <tr><td colspan="6" style="color:var(--muted)">Loading live feeds...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="calendar">
+      <div class="wrap">
+        <div class="sec-head">
+          <div>
+            <div class="sec-kicker">BST · UTC+6</div>
+            <h2>High-Impact News Radar</h2>
+            <p>Topbar red LED blinks 30 minutes before through 10 minutes after release.</p>
+          </div>
+          <span class="mono" style="font-size:11.5px;color:var(--muted)" id="newsCount">—</span>
+        </div>
+        <div class="news-grid" id="newsGrid">
+          <div class="news-card"><div class="news-title" style="color:var(--muted)">Loading calendar...</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <div class="wrap">
+        <div class="cta-box">
+          <div>
+            <h2>Ready to enter your command center?</h2>
+            <p>Jump straight into the live multi-chart terminal, drawing suite, and order flow overlays.</p>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <a class="btn btn-primary btn-lg" href="/">Launch Terminal →</a>
+            <a class="btn btn-lg" href="https://github.com/r007k17404/r007k17" target="_blank" rel="noopener">GitHub Repo</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-in">
+      <span><strong>R007K17</strong> · Read-Only Trading &amp; Order Flow Command Center</span>
+      <span><a href="/">Terminal</a> · <a href="/home">Home</a> · Zero Subscription · Data Only</span>
+    </div>
+  </footer>
+
+  <dialog class="auth-modal" id="authModal" aria-labelledby="authModalTitle">
+    <div class="auth-head">
+      <h2 id="authModalTitle">Welcome to R007K17</h2>
+      <button type="button" class="auth-close" id="authCloseBtn" aria-label="Close">✕</button>
+    </div>
+    <div class="auth-body">
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="auth-tab active" data-auth-mode="login">Sign In</button>
+        <button type="button" class="auth-tab" data-auth-mode="signup">Create Account</button>
+      </div>
+      <form id="authForm" novalidate>
+        <div class="auth-field" id="authNameWrap" hidden>
+          <label for="authName">Full Name</label>
+          <input type="text" id="authName" name="name" autocomplete="name" placeholder="TI Rafi">
+        </div>
+        <div class="auth-field">
+          <label for="authEmail">Email</label>
+          <input type="email" id="authEmail" name="email" autocomplete="email" required placeholder="you@domain.com">
+        </div>
+        <div class="auth-field">
+          <label for="authPass">Password</label>
+          <input type="password" id="authPass" name="password" autocomplete="current-password" required minlength="6" placeholder="Min. 6 characters">
+        </div>
+        <div class="auth-err" id="authErr" role="alert"></div>
+        <button type="submit" class="btn btn-primary auth-submit" id="authSubmitBtn">Sign In</button>
+      </form>
+    </div>
+  </dialog>
+
+  <script>
+    const TAB_DATA = {
+      charts: {
+        title: 'TradingView-Grade Chart Engine',
+        desc: 'Silky-smooth HiDPI canvas built for rapid multi-timeframe analysis with up to 99,999 real historical Exness MT5 candles per symbol.',
+        bullets: [
+          '94 drawing tools across 8 categories with Shift-snap (0/45/90°)',
+          '20,000-bar smooth zoom-out & 2-bar deep zoom-in',
+          '1 / 2V / 2H / 4 split chart layouts with shared toolbar',
+          'Bar Replay, DEMA 9/15, Sessions, RSI, MACD, Bollinger, VWAP',
+        ],
+        specs: [
+          ['Max History', '99,999 bars'],
+          ['Zoom-Out Cap', '20,000 bars'],
+          ['Drawing Tools', '94 tools'],
+          ['Symbols', '53 mapped'],
+        ],
+      },
+      orderflow: {
+        title: 'ATAS / Bookmap-Grade Order Flow',
+        desc: 'Real multi-exchange Level 2 liquidity heatmaps, glossy 3D trade spheres, outlined Bid×Ask footprints, and a persistent local recorder.',
+        bullets: [
+          '5 live BTC Direct L2 feeds (Binance Spot/Futures, Bybit, OKX SWAP/Spot)',
+          'Major-wall neon beam filter + smooth mountain DOM profile',
+          'Flexible 1:1 X/Y zoom, pan & price-axis drag in Footprint mode',
+          'Gzip JSONL background collector + one-click Replay loader',
+        ],
+        specs: [
+          ['Direct L2', '5 live feeds'],
+          ['Gold Proxy', 'PAXGUSDT'],
+          ['Collector', '1000ms gzip'],
+          ['Cost', '$0 / Free'],
+        ],
+      },
+      calendar: {
+        title: 'Multi-Currency BST Economic Radar',
+        desc: 'Tracks USD, EUR, GBP, JPY, CHF, CAD, NZD, and AUD releases from 8 official central bank RSS feeds, ForexFactory JSON, and the 2027 FOMC schedule.',
+        bullets: [
+          'All times auto-formatted to BST (UTC+6)',
+          'Topbar Red LED blinks 30m before through 10m after release',
+          'Monthly / Yearly toggle with multi-dot impact highlights',
+          'Live pair filter & expandable detail rows',
+        ],
+        specs: [
+          ['CB RSS Feeds', '8 official'],
+          ['Pre-Alert', '-30 min blink'],
+          ['Post-Clear', '+10 min'],
+          ['Timezone', 'BST UTC+6'],
+        ],
+      },
+      data: {
+        title: 'Read-Only Safety & Transparency',
+        desc: 'Strictly DATA ONLY. Direct exchange depth is never mixed with proxy feeds, and unsupported CME/JPX venues display honest UNAVAILABLE ($0).',
+        bullets: [
+          'Zero live order execution endpoints anywhere on server',
+          'Python MT5 bridge runs locally on Windows with API key auth',
+          'CSP security headers, CORS allowlist, and rate limiting',
+          'Zero npm runtime dependencies (pure Node.js >=20 ESM)',
+        ],
+        specs: [
+          ['Execution', 'DISABLED'],
+          ['Runtime Deps', '0 packages'],
+          ['Isolation', 'Per-venue'],
+          ['Hosting', 'Local / cPanel'],
+        ],
+      },
+    };
+
+    const showEl = document.getElementById('showcase');
+    function renderTab(key) {
+      const d = TAB_DATA[key] || TAB_DATA.charts;
+      showEl.innerHTML = `
+        <div>
+          <h3>${d.title}</h3>
+          <p>${d.desc}</p>
+          <ul class="bullets">${d.bullets.map((b) => `<li>${b}</li>`).join('')}</ul>
+          <a class="btn btn-primary" href="/">Explore Inside Terminal →</a>
+        </div>
+        <div class="spec-grid">
+          ${d.specs.map(([k, v]) => `<div class="spec-box"><div class="spec-k">${k}</div><div class="spec-v">${v}</div></div>`).join('')}
+        </div>
+      `;
+    }
+    document.querySelectorAll('.tab[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab[data-tab]').forEach((x) => x.classList.toggle('active', x === btn));
+        renderTab(btn.dataset.tab);
+      });
+    });
+    renderTab('charts');
+
+    function drawMiniChart(candles) {
+      const cv = document.getElementById('heroChart');
+      if (!cv || !candles.length) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = cv.clientWidth || 560;
+      const h = cv.clientHeight || 332;
+      cv.width = Math.floor(w * dpr);
+      cv.height = Math.floor(h * dpr);
+      const ctx = cv.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      ctx.fillStyle = '#05070c';
+      ctx.fillRect(0, 0, w, h);
+
+      let mn = Infinity, mx = -Infinity;
+      for (const c of candles) { if (c.low < mn) mn = c.low; if (c.high > mx) mx = c.high; }
+      const pad = (mx - mn) * 0.14 || 10;
+      mn -= pad; mx += pad;
+      const toY = (p) => 14 + ((mx - p) / (mx - mn)) * (h - 28);
+
+      // Grid
+      ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+      ctx.lineWidth = 1;
+      for (let i = 1; i < 6; i++) {
+        const y = (i / 6) * h;
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+
+      // Soft EMA 9 glow line
+      const k = 2 / (9 + 1);
+      let ema = candles[0].close;
+      ctx.beginPath();
+      candles.forEach((c, i) => {
+        ema = c.close * k + ema * (1 - k);
+        const x = (i + 0.5) * (w / candles.length);
+        const y = toY(ema);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = 'rgba(59,130,246,0.75)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Candles
+      const step = w / candles.length;
+      const bw = Math.max(2, step * 0.64);
+      candles.forEach((c, i) => {
+        const x = i * step + step * 0.5;
+        const bull = c.close >= c.open;
+        const col = bull ? '#00e0a4' : '#ff3366';
+        ctx.strokeStyle = col;
+        ctx.fillStyle = col;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, toY(c.high));
+        ctx.lineTo(x, toY(c.low));
+        ctx.stroke();
+        const yO = toY(c.open), yC = toY(c.close);
+        ctx.fillRect(x - bw / 2, Math.min(yO, yC), bw, Math.max(1.5, Math.abs(yC - yO)));
+      });
+
+      // Live dashed price line
+      const last = candles[candles.length - 1];
+      const ly = toY(last.close);
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(0,224,164,0.55)';
+      ctx.beginPath(); ctx.moveTo(0, ly); ctx.lineTo(w, ly); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    (async function boot() {
+      const byId = (id) => document.getElementById(id);
+
+      const [health, ofStatus, ofSources, cal, ofHist] = await Promise.all([
+        fetch('/api/health').then((r) => r.json()).catch(() => null),
+        fetch('/api/orderflow/status').then((r) => r.json()).catch(() => null),
+        fetch('/api/orderflow/sources').then((r) => r.json()).catch(() => null),
+        fetch('/api/calendar').then((r) => r.json()).catch(() => null),
+        fetch('/api/orderflow/history?source=binance_futures_btc&limit=1').then((r) => r.json()).catch(() => null),
+      ]);
+
+      if (health?.ok) byId('sysTxt').textContent = 'SYSTEM LIVE';
+      else { byId('sysTxt').textContent = 'OFFLINE'; byId('sysDot').style.background = '#ff3366'; }
+
+      const live = ofStatus?.status?.sources || [];
+      const liveMap = new Map(live.map((s) => [s.sourceId, s]));
+      const liveCount = live.filter((s) => s.state === 'LIVE').length;
+      const feedStr = `${liveCount}/${live.length || 5}`;
+      byId('hsFeeds').textContent = feedStr;
+      byId('tkL2').textContent = `${feedStr} LIVE`;
+      const diskStr = ofStatus?.diskUsedMb != null ? `${ofStatus.diskUsedMb} MB` : '0 MB';
+      byId('hsDisk').textContent = diskStr;
+      byId('tkDisk').textContent = diskStr;
+      if (ofStatus?.status?.updatedAt) {
+        byId('feedsUpdated').textContent = `Updated ${new Date(ofStatus.status.updatedAt).toISOString().slice(11, 19)} UTC`;
+      }
+
+      // Live L2 mini DOM preview
+      const snap = ofHist?.snapshots?.[ofHist.snapshots.length - 1];
+      if (snap) {
+        const asks = [...(snap.asks || [])].sort((a, b) => a[0] - b[0]).slice(0, 7).reverse();
+        const bids = [...(snap.bids || [])].sort((a, b) => b[0] - a[0]).slice(0, 7);
+        const mx = Math.max(1, ...asks.map((x) => x[1]), ...bids.map((x) => x[1]));
+        byId('domAsks').innerHTML = asks.map(([p, q]) => `<div class="dom-row ask"><span class="dom-bar" style="width:${(q/mx)*100}%"></span><span class="dom-p">${p.toFixed(0)}</span><span>${q.toFixed(1)}</span></div>`).join('');
+        byId('domBids').innerHTML = bids.map(([p, q]) => `<div class="dom-row bid"><span class="dom-bar" style="width:${(q/mx)*100}%"></span><span class="dom-p">${p.toFixed(0)}</span><span>${q.toFixed(1)}</span></div>`).join('');
+        byId('domMid').textContent = Number(snap.mid).toFixed(1);
+      }
+
+      // Table
+      const reg = ofSources?.sources || [];
+      if (reg.length) {
+        byId('feedsBody').innerHTML = reg.map((src) => {
+          const s = liveMap.get(src.sourceId);
+          const tc = src.type === 'DIRECT' ? 'direct' : (src.type === 'PROXY' ? 'proxy' : 'unavail');
+          const st = s ? s.state : src.status;
+          const sc = st === 'LIVE' ? 'direct' : (src.type === 'PROXY' ? 'proxy' : 'unavail');
+          const depth = s ? `${s.bidLevels} / ${s.askLevels}` : (src.maxDepth ? `up to ${src.maxDepth}` : '—');
+          const upd = s ? s.updatesApplied.toLocaleString() : '—';
+          return `<tr><td><strong>${src.market}</strong></td><td>${src.label}</td><td><span class="badge ${tc}">${src.type}</span></td><td><span class="badge ${sc}">${st}</span></td><td class="mono">${depth}</td><td class="mono">${upd}</td></tr>`;
+        }).join('');
+      }
+
+      // Calendar
+      const high = (Array.isArray(cal?.events) ? cal.events : []).filter((e) => e.impact === 'High');
+      byId('newsCount').textContent = `${high.length} High-impact events tracked`;
+      const now = Date.now();
+      const up = high.filter((e) => e.time_utc && Date.parse(e.time_utc) >= now - 10 * 60_000)
+        .sort((a, b) => Date.parse(a.time_utc) - Date.parse(b.time_utc)).slice(0, 4);
+      byId('newsGrid').innerHTML = up.length
+        ? up.map((e) => `<article class="news-card"><div class="news-top"><span><span class="dot-high"></span>${e.currency}</span><span>${e.date_bst || ''} ${e.time_bst || ''}</span></div><div class="news-title">${e.event}</div></article>`).join('')
+        : '<div class="news-card"><div class="news-title" style="color:var(--muted)">No upcoming High-impact events in current window.</div></div>';
+
+      // Live BTC candles + ticker prices from MT5
+      const loadSym = (sym, id, count = 1) => fetch(`/api/mt5/candles?symbol=${sym}&timeframe=M5&count=${count}`).then((r) => r.json()).catch(() => null);
+      const [btc, xau, eur, gbp, us30] = await Promise.all([
+        loadSym('BTCUSD', 'tkBTC', 58),
+        loadSym('XAUUSD', 'tkXAU', 1),
+        loadSym('EURUSD', 'tkEUR', 1),
+        loadSym('GBPUSD', 'tkGBP', 1),
+        loadSym('US30', 'tkUS30', 1),
+      ]);
+      const setPx = (id, r, d = 2) => { if (r?.ok && r.price != null) byId(id).textContent = Number(r.price).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }); };
+      setPx('tkBTC', btc, 2); setPx('pvPrice', btc, 2);
+      setPx('tkXAU', xau, 2); setPx('tkEUR', eur, 5); setPx('tkGBP', gbp, 5); setPx('tkUS30', us30, 1);
+      if (btc?.ok && Array.isArray(btc.candles) && btc.candles.length) {
+        drawMiniChart(btc.candles);
+        byId('pvLeft').textContent = `Live MT5 · ${btc.candles.length} × 5m candles`;
+      }
+
+      // ── User Auth (Sign In / Sign Up / Logout) ──
+      const modal = byId('authModal');
+      const authForm = byId('authForm');
+      const authNameWrap = byId('authNameWrap');
+      const authName = byId('authName');
+      const authEmail = byId('authEmail');
+      const authPass = byId('authPass');
+      const authErr = byId('authErr');
+      const authSubmitBtn = byId('authSubmitBtn');
+      const authNav = byId('authNav');
+      let authMode = 'login';
+
+      const setAuthMode = (mode) => {
+        authMode = mode === 'signup' ? 'signup' : 'login';
+        authNameWrap.hidden = authMode !== 'signup';
+        authPass.autocomplete = authMode === 'signup' ? 'new-password' : 'current-password';
+        authSubmitBtn.textContent = authMode === 'signup' ? 'Create Account' : 'Sign In';
+        byId('authModalTitle').textContent = authMode === 'signup' ? 'Create your R007K17 account' : 'Welcome back';
+        authErr.textContent = '';
+        modal.querySelectorAll('[data-auth-mode]').forEach((b) => b.classList.toggle('active', b.dataset.authMode === authMode));
+      };
+
+      const openAuth = (mode) => {
+        setAuthMode(mode);
+        modal.showModal();
+        (mode === 'signup' ? authName : authEmail).focus();
+      };
+
+      const renderAuthNav = (user) => {
+        if (user) {
+          const initial = (user.name || user.email || 'U').trim().slice(0, 1).toUpperCase();
+          authNav.innerHTML = `
+            <span class="user-chip"><span class="user-avatar">${initial}</span><span>${user.name}</span></span>
+            <button type="button" class="btn" id="logoutBtn">Logout</button>
+          `;
+          byId('logoutBtn').addEventListener('click', async () => {
+            await fetch('/api/auth/logout', { method: 'POST' });
+            renderAuthNav(null);
+          });
+        } else {
+          authNav.innerHTML = `
+            <button type="button" class="btn" id="openLoginBtn">Sign In</button>
+            <button type="button" class="btn btn-primary" id="openSignupBtn">Sign Up</button>
+          `;
+          byId('openLoginBtn').addEventListener('click', () => openAuth('login'));
+          byId('openSignupBtn').addEventListener('click', () => openAuth('signup'));
+        }
+      };
+
+      byId('authCloseBtn').addEventListener('click', () => modal.close());
+      modal.addEventListener('click', (e) => { if (e.target === modal) modal.close(); });
+      modal.querySelectorAll('[data-auth-mode]').forEach((b) => b.addEventListener('click', () => setAuthMode(b.dataset.authMode)));
+
+      authForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        authErr.textContent = '';
+        authSubmitBtn.disabled = true;
+        try {
+          const url = authMode === 'signup' ? '/api/auth/signup' : '/api/auth/login';
+          const payload = authMode === 'signup'
+            ? { name: authName.value.trim(), email: authEmail.value.trim(), password: authPass.value }
+            : { email: authEmail.value.trim(), password: authPass.value };
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) {
+            authErr.textContent = data.error || 'Authentication failed.';
+            return;
+          }
+          authForm.reset();
+          modal.close();
+          renderAuthNav(data.user);
+        } catch {
+          authErr.textContent = 'Network error. Please try again.';
+        } finally {
+          authSubmitBtn.disabled = false;
+        }
+      });
+
+      const me = await fetch('/api/auth/me').then((r) => r.json()).catch(() => null);
+      renderAuthNav(me?.authenticated ? me.user : null);
+    })();
+  </script>
+</body>
+</html>

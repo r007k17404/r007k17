@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#020305">
+  <title>R007K17 — Realistic Steel Vault Access</title>
+  <style>
+    :root {
+      --bg: #020406;
+      --cyan: #22d3ee;
+      --green: #10b981;
+      --red: #ef4444;
+      --mono: ui-monospace, SFMono-Regular, "SF Mono", Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: var(--bg); color: #e8edf6;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      overflow: hidden; -webkit-font-smoothing: antialiased;
+    }
+
+    /* Live Full-Screen Cyber Code Canvas Background */
+    #cyberBg {
+      position: fixed; inset: 0; width: 100vw; height: 100dvh;
+      z-index: 0; pointer-events: none; display: block;
+    }
+    .vignette {
+      position: fixed; inset: 0; z-index: 1; pointer-events: none;
+      background:
+        radial-gradient(circle at 65% 50%, rgba(148,163,184,0.12) 0%, rgba(6,10,16,0.42) 44%, rgba(2,4,6,0.88) 82%),
+        linear-gradient(90deg, rgba(2,4,6,0.84) 0%, rgba(2,4,6,0.45) 38%, rgba(2,4,6,0.22) 100%);
+    }
+
+    .stage {
+      position: relative; z-index: 5; width: 100vw; height: 100dvh;
+      display: grid; grid-template-columns: minmax(330px, 440px) 1fr;
+      align-items: center; overflow: hidden;
+    }
+
+    .back-link {
+      position: fixed; top: 18px; left: 20px; z-index: 40;
+      color: #94a3b8; text-decoration: none; font-size: 11.5px; font-weight: 600;
+      padding: 6px 11px; border-radius: 7px;
+      border: 1px solid rgba(255,255,255,0.12); background: rgba(4,8,14,0.72);
+      backdrop-filter: blur(10px);
+    }
+    .back-link:hover { color: #f8fafc; border-color: rgba(34,211,238,0.45); }
+
+    /* ── Left Smoked-Glass Cyber Credential Console ── */
+    .login-col {
+      position: relative; z-index: 20;
+      margin-left: 34px;
+      padding: 26px 28px;
+      border-radius: 16px;
+      background: rgba(6, 10, 16, 0.72);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(148,163,184,0.22);
+      box-shadow: 0 28px 70px rgba(0,0,0,0.82), inset 0 1px 0 rgba(255,255,255,0.12);
+      display: flex; flex-direction: column; gap: 15px;
+    }
+    .login-col::before, .login-col::after {
+      content: ""; position: absolute; width: 12px; height: 12px; pointer-events: none;
+      border-color: rgba(34,211,238,0.55); border-style: solid; border-width: 0;
+    }
+    .login-col::before { top: -1px; left: -1px; border-top-width: 2px; border-left-width: 2px; border-top-left-radius: 16px; }
+    .login-col::after { bottom: -1px; right: -1px; border-bottom-width: 2px; border-right-width: 2px; border-bottom-right-radius: 16px; }
+
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark {
+      width: 44px; height: 44px; border-radius: 11px;
+      background: linear-gradient(145deg, #f8fafc 0%, #94a3b8 55%, #475569 100%);
+      color: #030508; font-size: 15px; font-weight: 900;
+      display: flex; align-items: center; justify-content: center;
+      border: 1px solid rgba(255,255,255,0.55);
+      box-shadow: 0 4px 18px rgba(0,0,0,0.7), inset 0 1px 1px #fff;
+    }
+    .brand h1 { margin: 0; font-size: 25px; font-weight: 800; letter-spacing: 0.05em; color: #f8fafc; }
+    .brand small { display: block; font-family: var(--mono); font-size: 9.5px; color: #22d3ee; letter-spacing: 0.16em; margin-top: 2px; }
+
+    .led-pill {
+      display: inline-flex; align-self: flex-start; align-items: center; gap: 8px;
+      padding: 5px 12px; border-radius: 99px;
+      background: rgba(2,6,12,0.78); border: 1px solid rgba(255,255,255,0.12);
+      font-family: var(--mono); font-size: 9.5px; font-weight: 700; letter-spacing: 0.09em; color: #cbd5e1;
+    }
+    .v-led {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--red); box-shadow: 0 0 10px rgba(239,68,68,0.95);
+      transition: background 0.25s, box-shadow 0.25s;
+    }
+    .stage.unlocking .v-led, .stage.opened .v-led {
+      background: var(--green); box-shadow: 0 0 14px rgba(16,185,129,1);
+    }
+
+    .mode-tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px;
+      border-radius: 9px; background: rgba(2,6,12,0.72); border: 1px solid rgba(255,255,255,0.09);
+    }
+    .mode-tab {
+      background: transparent; border: 0; color: #828ea6; font-size: 11px; font-weight: 700;
+      padding: 7px 10px; border-radius: 6px; cursor: pointer; letter-spacing: 0.06em;
+    }
+    .mode-tab.active { background: linear-gradient(180deg, #f8fafc, #cbd5e1); color: #05080e; }
+
+    .v-form { display: flex; flex-direction: column; gap: 11px; }
+    .vf-field { display: flex; flex-direction: column; gap: 4px; }
+    .vf-field[hidden] { display: none; }
+    .vf-label { font-family: var(--mono); font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; color: #94a3b8; text-transform: uppercase; }
+    .vf-wrap { position: relative; display: flex; align-items: center; }
+    .vf-input {
+      width: 100%; height: 42px; padding: 0 13px; border-radius: 8px;
+      background: rgba(3, 7, 13, 0.90); border: 1px solid rgba(148,163,184,0.32);
+      color: #f8fafc; font-size: 13px; font-family: var(--mono); outline: none;
+      box-shadow: inset 0 2px 6px rgba(0,0,0,0.75);
+    }
+    .vf-input:focus { border-color: var(--cyan); box-shadow: inset 0 2px 6px rgba(0,0,0,0.75), 0 0 0 2px rgba(34,211,238,0.18); }
+    .vf-eye {
+      position: absolute; right: 10px; background: none; border: 0; color: #94a3b8;
+      font-family: var(--mono); font-size: 9.5px; font-weight: 700; cursor: pointer;
+    }
+    .vf-eye:hover { color: #fff; }
+    .vf-msg { font-family: var(--mono); font-size: 10.5px; padding: 7px 10px; border-radius: 7px; }
+    .vf-msg[hidden] { display: none; }
+    .vf-msg.err { background: rgba(239,68,68,0.18); border: 1px solid rgba(239,68,68,0.5); color: #fecaca; }
+    .vf-msg.ok { background: rgba(16,185,129,0.18); border: 1px solid rgba(16,185,129,0.5); color: #a7f3d0; }
+
+    .unlock-btn {
+      height: 44px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.4);
+      background: linear-gradient(180deg, #f8fafc 0%, #cbd5e1 65%, #94a3b8 100%);
+      color: #05080e; font-size: 12.5px; font-weight: 800; letter-spacing: 0.1em;
+      text-transform: uppercase; cursor: pointer; margin-top: 2px;
+      box-shadow: 0 8px 26px rgba(0,0,0,0.7), inset 0 1px 1px #fff;
+    }
+    .unlock-btn:hover { filter: brightness(1.06); }
+    .unlock-btn:disabled { opacity: 0.6; cursor: default; }
+    .foot-note { font-family: var(--mono); font-size: 9.5px; color: #64748b; line-height: 1.45; }
+
+    /* ── Right Photorealistic Circular Brushed-Steel Bank Vault Door ── */
+    .vault-col {
+      position: relative; width: 100%; height: 100%;
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden;
+    }
+    .vault-interior {
+      position: absolute; inset: 0;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+      background: radial-gradient(circle at 50% 50%, rgba(16,185,129,0.28) 0%, rgba(34,211,238,0.10) 40%, rgba(2,4,6,0.4) 76%);
+      opacity: 0; transition: opacity 0.55s ease;
+    }
+    .stage.opened .vault-interior { opacity: 1; }
+    .int-badge {
+      font-family: var(--mono); font-size: 26px; font-weight: 800; letter-spacing: 0.22em;
+      color: #6ee7b7; text-shadow: 0 0 32px rgba(16,185,129,0.95);
+    }
+    .int-sub { font-family: var(--mono); font-size: 12.5px; color: rgba(226,232,240,0.88); }
+
+    /* Binary Sweep Curtain */
+    .binary-curtain {
+      position: fixed; top: 0; bottom: 0; left: -55vw; width: 42vw; z-index: 30;
+      pointer-events: none; overflow: hidden;
+      font-family: var(--mono); font-size: 11px; line-height: 1.25; font-weight: 700;
+      color: rgba(167,243,208,0.92); word-break: break-all; padding: 8px;
+      background: linear-gradient(90deg, rgba(2,4,6,0) 0%, rgba(2,6,10,0.90) 24%, rgba(2,6,10,0.94) 76%, rgba(2,4,6,0) 100%);
+      border-right: 2px solid rgba(16,185,129,0.72);
+      border-left: 1px solid rgba(34,211,238,0.45);
+      box-shadow: 0 0 40px rgba(16,185,129,0.22);
+      transition: transform 1.05s cubic-bezier(0.22, 1, 0.36, 1);
+      opacity: 0;
+    }
+    .stage.opened .binary-curtain { opacity: 1; transform: translateX(158vw); }
+
+    .vault-photo-wrap {
+      position: relative; z-index: 10;
+      width: min(680px, 90%); max-height: 90dvh; aspect-ratio: 1 / 1;
+      display: flex; align-items: center; justify-content: center;
+      perspective: 1400px;
+      transition: transform 1.05s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.72s ease;
+    }
+    .vault-photo-disc {
+      position: relative; width: 100%; height: 100%;
+      border-radius: 50%;
+      overflow: hidden;
+      background: #020406;
+      box-shadow:
+        0 0 0 1px rgba(255,255,255,0.16),
+        0 34px 85px rgba(0,0,0,0.94),
+        0 0 60px rgba(34,211,238,0.08);
+      transform-origin: 12% 50%;
+      transition: transform 0.95s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.4s ease;
+      clip-path: circle(42.8% at 50% 50%);
+    }
+    .vault-photo {
+      width: 100%; height: 100%; object-fit: cover; display: block;
+      filter: contrast(1.06) brightness(0.98);
+      transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1), filter 0.45s ease;
+    }
+    .vault-center-ring {
+      position: absolute; left: 50%; top: 50%; width: 28%; height: 28%;
+      transform: translate(-50%, -50%); border-radius: 50%;
+      border: 2px solid rgba(239,68,68,0.55);
+      box-shadow: 0 0 22px rgba(239,68,68,0.28), inset 0 0 16px rgba(239,68,68,0.22);
+      pointer-events: none; z-index: 6; transition: border-color 0.3s, box-shadow 0.3s, transform 0.8s ease;
+    }
+    .vault-rim-glow {
+      position: absolute; left: 50%; top: 50%; width: 85.4%; height: 85.4%;
+      transform: translate(-50%, -50%); border-radius: 50%;
+      border: 1.5px solid rgba(148,163,184,0.28);
+      box-shadow: 0 0 42px rgba(0,0,0,0.9);
+      pointer-events: none; transition: border-color 0.35s, box-shadow 0.35s;
+    }
+    .vault-photo-unlocked {
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block;
+      filter: contrast(1.06) brightness(0.98);
+      opacity: 0; z-index: 2; pointer-events: none;
+      transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1), filter 0.45s ease;
+    }
+    .stage.unlocking .vault-photo-unlocked, .stage.opened .vault-photo-unlocked {
+      opacity: 1;
+      filter: contrast(1.10) brightness(1.05);
+    }
+
+    /* ── Spin the REAL Photographed 8-Spoke Chrome Wheel (Zero Fake Graphics!) ── */
+    .real-wheel-spin {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; pointer-events: none; z-index: 4;
+      clip-path: circle(14.6% at 50% 50%);
+      transform-origin: 50% 50%;
+      transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1), filter 0.35s ease;
+    }
+    .stage.unlocking .real-wheel-spin, .stage.opened .real-wheel-spin {
+      transform: rotate(180deg);
+      filter: brightness(1.08) contrast(1.08);
+    }
+
+    /* Staggered hydraulic release glow on the 6 real socket LEDs */
+    .stage.unlocking .sock-led.l1, .stage.opened .sock-led.l1 { transition-delay: 0.05s; }
+    .stage.unlocking .sock-led.l2, .stage.opened .sock-led.l2 { transition-delay: 0.14s; }
+    .stage.unlocking .sock-led.l3, .stage.opened .sock-led.l3 { transition-delay: 0.23s; }
+    .stage.unlocking .sock-led.l4, .stage.opened .sock-led.l4 { transition-delay: 0.32s; }
+    .stage.unlocking .sock-led.l5, .stage.opened .sock-led.l5 { transition-delay: 0.41s; }
+    .stage.unlocking .sock-led.l6, .stage.opened .sock-led.l6 { transition-delay: 0.50s; }
+
+    /* Subtle 6 Radial Lock-State LED Indicators aligned to the 6 real steel sockets */
+    .sock-led {
+      position: absolute; width: 9px; height: 9px; border-radius: 50%;
+      background: #ef4444; box-shadow: 0 0 12px rgba(239,68,68,0.95);
+      transform: translate(-50%, -50%); pointer-events: none; z-index: 7;
+      transition: background 0.25s ease, box-shadow 0.25s ease, transform 0.35s ease;
+    }
+    .sock-led.l1 { left: 50%; top: 15.5%; }
+    .sock-led.l2 { left: 79.8%; top: 32.8%; }
+    .sock-led.l3 { left: 79.8%; top: 67.2%; }
+    .sock-led.l4 { left: 50%; top: 84.5%; }
+    .sock-led.l5 { left: 20.2%; top: 67.2%; }
+    .sock-led.l6 { left: 20.2%; top: 32.8%; }
+
+    .stage.unlocking .sock-led, .stage.opened .sock-led {
+      background: #10b981; box-shadow: 0 0 16px rgba(16,185,129,1); transform: translate(-50%, -50%) scale(1.25);
+    }
+    .stage.unlocking .vault-center-ring, .stage.opened .vault-center-ring {
+      border-color: rgba(16,185,129,0.9);
+      box-shadow: 0 0 30px rgba(16,185,129,0.65), inset 0 0 22px rgba(16,185,129,0.35);
+      transform: translate(-50%, -50%) rotate(180deg);
+    }
+    .stage.unlocking .vault-rim-glow, .stage.opened .vault-rim-glow {
+      border-color: rgba(16,185,129,0.62);
+      box-shadow: 0 0 55px rgba(16,185,129,0.30);
+    }
+    .stage.unlocking .vault-photo {
+      transform: scale(1.03);
+      filter: contrast(1.1) brightness(1.06);
+    }
+    .stage.opened .vault-photo-disc {
+      transform: perspective(1400px) rotateY(-82deg) translateX(48%);
+    }
+    .stage.opened .vault-photo-wrap {
+      transform: translateX(42%); opacity: 0.22;
+    }
+    .vault-photo-wrap.shake { animation: vShake 0.42s cubic-bezier(.36,.07,.19,.97); }
+    @keyframes vShake {
+      10%, 90% { transform: translateX(-6px); }
+      20%, 80% { transform: translateX(7px); }
+      30%, 50%, 70% { transform: translateX(-8px); }
+      40%, 60% { transform: translateX(8px); }
+    }
+
+    @media (max-width: 900px) {
+      .stage { grid-template-columns: 1fr; padding: 20px; }
+      .vault-col { position: fixed; inset: 0; opacity: 0.24; pointer-events: none; }
+      .login-col { margin: 0 auto; max-width: 420px; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="cyberBg" aria-hidden="true"></canvas>
+  <div class="vignette" aria-hidden="true"></div>
+
+  <a class="back-link" href="home.html">← Back to Home</a>
+  <div class="binary-curtain" id="binaryCurtain" aria-hidden="true"></div>
+
+  <main class="stage" id="stage">
+    <section class="login-col" aria-label="Vault Credentials">
+      <div class="brand">
+        <div class="brand-mark">R7</div>
+        <div>
+          <h1>R007K17</h1>
+          <small>CYBER STEEL VAULT</small>
+        </div>
+      </div>
+
+      <div class="led-pill">
+        <span class="v-led"></span>
+        <span id="vStatus">LOCKED · 6 RADIAL BOLTS ENGAGED</span>
+      </div>
+
+      <div class="mode-tabs" role="tablist">
+        <button type="button" class="mode-tab active" data-mode="login">SIGN IN</button>
+        <button type="button" class="mode-tab" data-mode="signup">SIGN UP</button>
+      </div>
+
+      <form class="v-form" id="vaultForm" novalidate>
+        <div class="vf-field" id="nameField" hidden>
+          <label class="vf-label" for="vfName">Operator Name</label>
+          <input class="vf-input" type="text" id="vfName" placeholder="e.g. Rafi Ahmed" autocomplete="name">
+        </div>
+        <div class="vf-field">
+          <label class="vf-label" for="vfEmail">Email ID</label>
+          <input class="vf-input" type="email" id="vfEmail" placeholder="trader@r007k17.local" autocomplete="email" required>
+        </div>
+        <div class="vf-field">
+          <label class="vf-label" for="vfPass">Vault Password</label>
+          <div class="vf-wrap">
+            <input class="vf-input" type="password" id="vfPass" placeholder="Min 6 characters" autocomplete="current-password" required style="padding-right:52px">
+            <button type="button" class="vf-eye" id="vfEye">SHOW</button>
+          </div>
+        </div>
+        <div class="vf-msg" id="vfMsg" hidden></div>
+        <button type="submit" class="unlock-btn" id="unlockBtn">Unlock Vault</button>
+      </form>
+
+      <div class="foot-note">
+        Local browser profile preview (no backend server yet).<br>
+        Valid email + 6+ char password spins both wheels &amp; retracts all 6 steel locking bolts.
+      </div>
+    </section>
+
+    <section class="vault-col" aria-label="Realistic Circular Steel Bank Vault">
+      <div class="vault-interior" aria-hidden="true">
+        <div class="int-badge">ACCESS GRANTED</div>
+        <div class="int-sub">Entering R007K17 Terminal…</div>
+      </div>
+
+      <div class="vault-photo-wrap" id="vaultWrap">
+        <div class="vault-photo-disc">
+          <img class="vault-photo" src="assets/vault-steel-door.jpg" alt="Photorealistic brushed steel bank vault door (locked)">
+          <img class="vault-photo-unlocked" src="assets/vault-steel-door-unlocked.jpg" alt="Photorealistic brushed steel bank vault door (6 arms unlocked)">
+          <img class="real-wheel-spin" src="assets/vault-steel-door.jpg" alt="" aria-hidden="true">
+          <span class="vault-center-ring" aria-hidden="true"></span>
+          <span class="sock-led l1" aria-hidden="true"></span>
+          <span class="sock-led l2" aria-hidden="true"></span>
+          <span class="sock-led l3" aria-hidden="true"></span>
+          <span class="sock-led l4" aria-hidden="true"></span>
+          <span class="sock-led l5" aria-hidden="true"></span>
+          <span class="sock-led l6" aria-hidden="true"></span>
+        </div>
+        <span class="vault-rim-glow" aria-hidden="true"></span>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // ── Live 60fps Retina Cyber Code Matrix Rain Canvas ──
+    const cv = document.getElementById('cyberBg'), ctx = cv.getContext('2d');
+    const chars = '0101011001ABCDEF0123456789#$%<>/=01';
+    let cols = 0, drops = [], speeds = [], unlockBoost = false;
+    function resizeCyber() {
+      const dpr = Math.max(1, window.devicePixelRatio || 1);
+      cv.width = Math.round(window.innerWidth * dpr);
+      cv.height = Math.round(window.innerHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      cols = Math.ceil(window.innerWidth / 16);
+      drops = Array.from({ length: cols }, () => Math.random() * -50);
+      speeds = Array.from({ length: cols }, () => 0.45 + Math.random() * 0.9);
+    }
+    resizeCyber();
+    window.addEventListener('resize', resizeCyber);
+
+    function drawCyber() {
+      ctx.fillStyle = 'rgba(2, 4, 6, 0.11)';
+      ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+      ctx.font = '600 12px ui-monospace, Consolas, monospace';
+      for (let i = 0; i < cols; i++) {
+        const ch = chars[Math.floor(Math.random() * chars.length)];
+        const x = i * 16, y = drops[i] * 16;
+        const headGlow = Math.random() > 0.86;
+        ctx.fillStyle = unlockBoost
+          ? (headGlow ? 'rgba(167,243,208,0.95)' : 'rgba(16,185,129,0.58)')
+          : (headGlow ? 'rgba(125,211,252,0.62)' : (i % 3 === 0 ? 'rgba(16,185,129,0.28)' : 'rgba(148,163,184,0.20)'));
+        ctx.fillText(ch, x, y);
+        drops[i] += speeds[i] * (unlockBoost ? 2.1 : 1);
+        if (y > window.innerHeight && Math.random() > 0.975) drops[i] = Math.random() * -12;
+      }
+      requestAnimationFrame(drawCyber);
+    }
+    requestAnimationFrame(drawCyber);
+
+    // Populate binary sweep curtain
+    const glyphs = '011001010111000101011010101100010101011010011010010110010101';
+    let bin = '';
+    for (let i = 0; i < 65; i++) bin += glyphs.slice((i * 7) % 18) + '10110#01001!110101001101\n';
+    document.getElementById('binaryCurtain').textContent = bin;
+
+    // ── Local Profile Auth Logic ──
+    const AUTH_KEY = 'r007k17.localUser.v1';
+    const $ = id => document.getElementById(id);
+    let mode = new URLSearchParams(location.search).get('mode') === 'signup' ? 'signup' : 'login';
+    let busy = false;
+
+    function setMode(m) {
+      if (busy) return;
+      mode = m === 'signup' ? 'signup' : 'login';
+      $('nameField').hidden = mode !== 'signup';
+      $('unlockBtn').textContent = mode === 'signup' ? 'Seal & Unlock Vault' : 'Unlock Vault';
+      $('vfPass').setAttribute('autocomplete', mode === 'signup' ? 'new-password' : 'current-password');
+      $('vfMsg').hidden = true;
+      document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+    }
+    setMode(mode);
+
+    document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+    $('vfEye').onclick = () => {
+      const p = $('vfPass'), show = p.type === 'password';
+      p.type = show ? 'text' : 'password';
+      $('vfEye').textContent = show ? 'HIDE' : 'SHOW';
+    };
+
+    function deny(text) {
+      const msg = $('vfMsg');
+      msg.className = 'vf-msg err';
+      msg.textContent = text;
+      msg.hidden = false;
+      $('vStatus').textContent = 'ACCESS DENIED · LOCKED';
+      const w = $('vaultWrap');
+      w.classList.remove('shake');
+      void w.offsetWidth;
+      w.classList.add('shake');
+    }
+
+    $('vaultForm').addEventListener('submit', e => {
+      e.preventDefault();
+      if (busy) return;
+      const name = $('vfName').value.trim();
+      const email = $('vfEmail').value.trim();
+      const pass = $('vfPass').value;
+
+      if (mode === 'signup' && name.length < 2) return deny('Enter operator name (min 2 chars)');
+      if (!email.includes('@') || !email.includes('.')) return deny('Enter valid email address');
+      if (pass.length < 6) return deny('Password must be at least 6 characters');
+
+      busy = true;
+      unlockBoost = true;
+      $('unlockBtn').disabled = true;
+      const prev = (() => { try { return JSON.parse(localStorage.getItem(AUTH_KEY) || 'null'); } catch { return null; } })();
+      const user = { name: mode === 'signup' ? name : (prev?.name || email.split('@')[0]), email };
+      try { localStorage.setItem(AUTH_KEY, JSON.stringify(user)); } catch {}
+
+      const msg = $('vfMsg');
+      msg.className = 'vf-msg ok';
+      msg.textContent = 'UNLOCKING · RETRACTING 6 RADIAL BOLTS…';
+      msg.hidden = false;
+
+      $('vStatus').textContent = 'RETRACTING 6 RADIAL BOLTS…';
+      $('stage').classList.add('unlocking');
+
+      setTimeout(() => {
+        $('vStatus').textContent = 'UNLOCKED · ENTERING';
+        $('stage').classList.add('opened');
+      }, 1050);
+
+      setTimeout(() => {
+        location.href = 'home.html';
+      }, 2200);
+    });
+  </script>
+</body>
+</html>
