@@ -21,6 +21,8 @@
   const FEED_CONFIG = {
     btc_fut: {
       id: 'btc_fut',
+      serverSourceId: 'binance_futures_btc',
+      provider: 'binance',
       label: 'BTC Futures · Binance',
       badge: 'DIRECT: Binance USD-M',
       isProxy: false,
@@ -35,6 +37,8 @@
     },
     btc_spot: {
       id: 'btc_spot',
+      serverSourceId: 'binance_spot_btc',
+      provider: 'binance',
       label: 'BTC Spot · Binance',
       badge: 'DIRECT: Binance Spot',
       isProxy: false,
@@ -49,6 +53,8 @@
     },
     paxg_spot: {
       id: 'paxg_spot',
+      serverSourceId: 'binance_spot_paxg',
+      provider: 'binance',
       label: 'XAUUSD PROXY · PAXGUSDT',
       badge: 'PROXY: PAXGUSDT',
       isProxy: true,
@@ -60,6 +66,48 @@
       defaultBarSec: 60,
       digits: 2,
       note: 'PROXY ONLY: Tokenized physical gold (PAXGUSDT). Basis differs from spot XAUUSD.',
+    },
+    bybit_linear: {
+      id: 'bybit_linear',
+      serverSourceId: 'bybit_linear_btc',
+      provider: 'bybit',
+      label: 'BTC Linear · Bybit',
+      badge: 'DIRECT: Bybit Linear',
+      isProxy: false,
+      symbol: 'BTCUSDT',
+      wsUrl: 'wss://stream.bybit.com/v5/public/linear',
+      defaultBucket: 10,
+      defaultBarSec: 30,
+      digits: 2,
+      note: 'Direct Bybit Linear v5 L2 (500 lv) + publicTrade.',
+    },
+    okx_swap: {
+      id: 'okx_swap',
+      serverSourceId: 'okx_swap_btc',
+      provider: 'okx',
+      label: 'BTC SWAP · OKX',
+      badge: 'DIRECT: OKX SWAP',
+      isProxy: false,
+      instId: 'BTC-USDT-SWAP',
+      wsUrl: 'wss://ws.okx.com:8443/ws/v5/public',
+      defaultBucket: 10,
+      defaultBarSec: 30,
+      digits: 2,
+      note: 'Direct OKX v5 SWAP L2 (400 lv) + trades.',
+    },
+    okx_spot: {
+      id: 'okx_spot',
+      serverSourceId: 'okx_spot_btc',
+      provider: 'okx',
+      label: 'BTC Spot · OKX',
+      badge: 'DIRECT: OKX Spot',
+      isProxy: false,
+      instId: 'BTC-USDT',
+      wsUrl: 'wss://ws.okx.com:8443/ws/v5/public',
+      defaultBucket: 10,
+      defaultBarSec: 30,
+      digits: 2,
+      note: 'Direct OKX v5 Spot L2 (400 lv) + trades.',
     },
   };
 
@@ -269,6 +317,9 @@
             <select class="of-select" id="ofFeedSel" aria-label="Source">
               <option value="btc_fut">BTC Futures · Binance</option>
               <option value="btc_spot">BTC Spot · Binance</option>
+              <option value="bybit_linear">BTC Linear · Bybit</option>
+              <option value="okx_swap">BTC SWAP · OKX</option>
+              <option value="okx_spot">BTC Spot · OKX</option>
               <option value="paxg_spot">Gold PROXY · PAXGUSDT</option>
             </select>
             <div class="of-tabs" role="tablist">
@@ -289,6 +340,7 @@
             <button type="button" class="of-ctrl active" id="ofDomBtn">DOM</button>
             <button type="button" class="of-ctrl" id="ofTapeBtn">Tape</button>
             <button type="button" class="of-ctrl" id="ofAutoBtn">Auto</button>
+            <button type="button" class="of-ctrl" id="ofReplayBtn" title="Load recorded local history from collector">Replay</button>
             <button type="button" class="of-ctrl active" id="ofLiveBtn">● Live</button>
             <button type="button" class="of-ctrl" id="ofCloseBtn">✕</button>
           </div>
@@ -376,7 +428,13 @@
       bindToggle('#ofTapeBtn', 'showTape', () => { this.tapePanel.hidden = !this.showTape; this.resize(); });
 
       panel.querySelector('#ofAutoBtn').addEventListener('click', () => this.resetView());
+      this.replayBtn = panel.querySelector('#ofReplayBtn');
+      this.replayBtn.addEventListener('click', () => this.loadReplay());
       this.liveBtn.addEventListener('click', () => {
+        if (this.replayIndex >= 0 && this.status === 'REPLAY') {
+          this.switchFeed(this.feedId);
+          return;
+        }
         this.replayIndex = -1; this.panCols = 0;
         this.scrubEl.value = String(Math.max(0, this.snapshots.length - 1));
         this.render();
@@ -497,6 +555,15 @@
       this.status = 'LOADING';
       this._updateStatus();
 
+      if (cfg.provider === 'bybit') {
+        this._connectBybit(cfg);
+        return;
+      }
+      if (cfg.provider === 'okx') {
+        this._connectOkx(cfg);
+        return;
+      }
+
       try {
         const [depthRes, tradesRes] = await Promise.all([
           fetch(cfg.restDepth, { cache: 'no-store' }),
@@ -564,6 +631,140 @@
         this._recordSnapshot();
         this.render();
       }, SAMPLE_MS);
+    }
+
+    _connectBybit(cfg) {
+      const ws = new WebSocket(cfg.wsUrl);
+      this.wsDepth = ws;
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ op: 'subscribe', args: [`orderbook.500.${cfg.symbol}`, `publicTrade.${cfg.symbol}`] }));
+        this.status = 'LIVE';
+        this.error = null;
+        this._updateStatus();
+      };
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (!msg || !msg.topic || !msg.data) return;
+          if (msg.topic.startsWith('orderbook.')) {
+            const d = msg.data;
+            if (msg.type === 'snapshot') { this.bids.clear(); this.asks.clear(); }
+            for (const [p, q] of d.b || []) { const pr = Number(p), qt = Number(q); if (qt <= 0) this.bids.delete(pr); else this.bids.set(pr, qt); }
+            for (const [p, q] of d.a || []) { const pr = Number(p), qt = Number(q); if (qt <= 0) this.asks.delete(pr); else this.asks.set(pr, qt); }
+            if (msg.type === 'snapshot') { this._recordSnapshot(); this.render(); }
+          } else if (msg.topic.startsWith('publicTrade.') && Array.isArray(msg.data)) {
+            for (const t of msg.data) {
+              const price = Number(t.p), qty = Number(t.v);
+              if (!Number.isFinite(price) || !Number.isFinite(qty) || qty <= 0) continue;
+              const tr = { ts: Number(t.T || Date.now()), price, qty, isSell: t.S === 'Sell' };
+              this.rawTrades.push(tr);
+              if (this.rawTrades.length > 2500) this.rawTrades.shift();
+              this._applyTrade(tr);
+              this.tape.unshift(tr);
+              if (this.tape.length > MAX_TAPE) this.tape.pop();
+            }
+            if (this.showTape) this._renderTape();
+          }
+        } catch { /* ignore */ }
+      };
+      ws.onclose = () => { if (this.wsDepth === ws) { this.status = 'DISCONNECTED'; this._updateStatus(); } };
+      this.sampleTimer = setInterval(() => {
+        if (!this.open || this.status !== 'LIVE') return;
+        this._recordSnapshot();
+        this.render();
+      }, SAMPLE_MS);
+    }
+
+    _connectOkx(cfg) {
+      const ws = new WebSocket(cfg.wsUrl);
+      this.wsDepth = ws;
+      ws.onopen = () => {
+        ws.send(JSON.stringify({
+          op: 'subscribe',
+          args: [
+            { channel: 'books', instId: cfg.instId },
+            { channel: 'trades', instId: cfg.instId },
+          ],
+        }));
+        this.status = 'LIVE';
+        this.error = null;
+        this._updateStatus();
+      };
+      ws.onmessage = (ev) => {
+        if (ev.data === 'pong') return;
+        try {
+          const msg = JSON.parse(ev.data);
+          if (!msg || !msg.arg || !Array.isArray(msg.data) || !msg.data[0]) return;
+          if (msg.arg.channel === 'books') {
+            const d = msg.data[0];
+            if (msg.action === 'snapshot') { this.bids.clear(); this.asks.clear(); }
+            for (const row of d.bids || []) { const pr = Number(row[0]), qt = Number(row[1]); if (qt <= 0) this.bids.delete(pr); else this.bids.set(pr, qt); }
+            for (const row of d.asks || []) { const pr = Number(row[0]), qt = Number(row[1]); if (qt <= 0) this.asks.delete(pr); else this.asks.set(pr, qt); }
+            if (msg.action === 'snapshot') { this._recordSnapshot(); this.render(); }
+          } else if (msg.arg.channel === 'trades') {
+            for (const t of msg.data) {
+              const price = Number(t.px), qty = Number(t.sz);
+              if (!Number.isFinite(price) || !Number.isFinite(qty) || qty <= 0) continue;
+              const tr = { ts: Number(t.ts || Date.now()), price, qty, isSell: t.side === 'sell' };
+              this.rawTrades.push(tr);
+              if (this.rawTrades.length > 2500) this.rawTrades.shift();
+              this._applyTrade(tr);
+              this.tape.unshift(tr);
+              if (this.tape.length > MAX_TAPE) this.tape.pop();
+            }
+            if (this.showTape) this._renderTape();
+          }
+        } catch { /* ignore */ }
+      };
+      ws.onclose = () => { if (this.wsDepth === ws) { this.status = 'DISCONNECTED'; this._updateStatus(); } };
+      this.sampleTimer = setInterval(() => {
+        if (!this.open || this.status !== 'LIVE') return;
+        this._recordSnapshot();
+        this.render();
+      }, SAMPLE_MS);
+    }
+
+    async loadReplay() {
+      const cfg = FEED_CONFIG[this.feedId] || FEED_CONFIG.btc_fut;
+      const sourceId = cfg.serverSourceId || 'binance_futures_btc';
+      this.disconnect();
+      this.status = 'LOADING';
+      this.error = null;
+      this._updateStatus();
+      try {
+        const res = await fetch(`/api/orderflow/history?source=${encodeURIComponent(sourceId)}&limit=800`, { cache: 'no-store' });
+        const json = await res.json();
+        if (!res.ok || !json.ok) throw new Error(json.error || `HTTP ${res.status}`);
+        const rows = Array.isArray(json.snapshots) ? json.snapshots : [];
+        if (rows.length === 0) {
+          this.status = 'REPLAY';
+          this.error = 'No recorded data yet (run npm run collector)';
+          this._updateStatus();
+          return;
+        }
+        this.snapshots = rows.map((s) => {
+          const levels = new Map();
+          for (const [p, q] of s.bids || []) levels.set(Number(p), (levels.get(Number(p)) || 0) + Number(q));
+          for (const [p, q] of s.asks || []) levels.set(Number(p), (levels.get(Number(p)) || 0) + Number(q));
+          return { t: Number(s.receivedTsMs || s.exchangeTsMs || 0), mid: Number(s.mid || 0), bid: Number(s.bid || 0), ask: Number(s.ask || 0), levels };
+        });
+        const last = rows[rows.length - 1];
+        this.bids.clear();
+        this.asks.clear();
+        for (const [p, q] of last.bids || []) this.bids.set(Number(p), Number(q));
+        for (const [p, q] of last.asks || []) this.asks.set(Number(p), Number(q));
+        this.replayIndex = this.snapshots.length - 1;
+        this.scrubEl.max = String(Math.max(0, this.snapshots.length - 1));
+        this.scrubEl.value = this.scrubEl.max;
+        this.status = 'REPLAY';
+        this.error = `${rows.length} recorded snaps`;
+        this._updateStatus();
+        this.render();
+      } catch (err) {
+        this.status = 'ERROR';
+        this.error = err?.message || 'Replay load failed';
+        this._updateStatus();
+      }
     }
 
     _applyTrade({ ts, price, qty, isSell }) {

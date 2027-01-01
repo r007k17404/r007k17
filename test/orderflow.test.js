@@ -101,3 +101,24 @@ test('OrderFlowStorage writes/reads gzip JSONL segments and enforces retention p
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('OrderBookEngine validates Bybit v5 u sequence and reset', () => {
+  const book = new OrderBookEngine({ sourceId: 'bybit_linear_btc', mode: 'bybit' });
+  book.applySnapshot({ lastUpdateId: 10, bids: [['50000', '1']], asks: [['50010', '2']] }, 1000);
+  book.hasBridgedFirst = true;
+
+  assert.equal(book.applyDelta({ U: 11, u: 11, b: [['50001', '2']], a: [] }, 1100).applied, true);
+  assert.equal(book.applyDelta({ U: 11, u: 11, b: [], a: [] }, 1200).duplicate, true);
+  assert.equal(book.applyDelta({ U: 15, u: 15, b: [], a: [] }, 1300).needsResync, true);
+  assert.equal(book.state, 'DESYNCED');
+});
+
+test('OrderBookEngine validates OKX v5 prevSeqId/seqId continuity', () => {
+  const book = new OrderBookEngine({ sourceId: 'okx_swap_btc', mode: 'okx' });
+  book.applySnapshot({ lastUpdateId: 100, bids: [['50000', '1']], asks: [['50010', '2']] }, 1000);
+  book.hasBridgedFirst = true;
+
+  assert.equal(book.applyDelta({ U: 101, u: 101, pu: 100, b: [['50002', '3']], a: [] }, 1100).applied, true);
+  assert.equal(book.applyDelta({ U: 103, u: 103, pu: 99, b: [], a: [] }, 1200).needsResync, true);
+  assert.equal(book.state, 'DESYNCED');
+});

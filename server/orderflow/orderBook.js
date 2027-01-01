@@ -14,7 +14,7 @@ export class OrderBookEngine {
     sourceId,
     label,
     isProxy = false,
-    mode = 'binance_spot', // 'binance_spot' | 'binance_futures' | 'generic'
+    mode = 'binance_spot', // 'binance_spot' | 'binance_futures' | 'bybit' | 'okx' | 'generic'
     staleMs = 5000,
     maxLevels = 5000,
   }) {
@@ -169,6 +169,33 @@ export class OrderBookEngine {
         this.lastError = `Futures seq gap: expected pu=${this.lastUpdateId}, got ${pu}`;
         return { applied: false, duplicate: false, needsResync: true };
       }
+    } else if (this.mode === 'bybit') {
+      // Bybit v5 sends u (update ID); u === 1 means server reset -> resync.
+      if (u === 1) {
+        this.gapsDetected += 1;
+        this.state = 'DESYNCED';
+        this.synced = false;
+        this.lastError = 'Bybit sequence reset (u=1)';
+        return { applied: false, duplicate: false, needsResync: true };
+      }
+      if (u !== this.lastUpdateId + 1 && this.hasBridgedFirst) {
+        this.gapsDetected += 1;
+        this.state = 'DESYNCED';
+        this.synced = false;
+        this.lastError = `Bybit seq gap: expected u=${this.lastUpdateId + 1}, got ${u}`;
+        return { applied: false, duplicate: false, needsResync: true };
+      }
+      this.hasBridgedFirst = true;
+    } else if (this.mode === 'okx') {
+      // OKX v5 books sends prevSeqId and seqId.
+      if (pu !== null && pu !== -1 && pu !== this.lastUpdateId) {
+        this.gapsDetected += 1;
+        this.state = 'DESYNCED';
+        this.synced = false;
+        this.lastError = `OKX seq gap: expected prevSeqId=${this.lastUpdateId}, got ${pu}`;
+        return { applied: false, duplicate: false, needsResync: true };
+      }
+      this.hasBridgedFirst = true;
     }
 
     this._applySide(this.bids, event.b);
