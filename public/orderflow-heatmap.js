@@ -266,6 +266,7 @@
       this.barSec = 30;
       this.bucket = 10;
       this.intensity = 1.6;
+      this.wallFilter = 0.68; // 0..0.95 percentile cutoff: default hides clutter, shows ONLY major walls
 
       this.replayIndex = -1;
       this.zoomCols = 130;
@@ -334,7 +335,8 @@
             </select>
             <label class="of-lbl">Tick <input type="number" class="of-select" id="ofBucket" style="width:50px" min="0.5" step="1" value="10"></label>
             <label class="of-lbl">Bar <select class="of-select" id="ofBarSec"><option value="15">15s</option><option value="30" selected>30s</option><option value="60">1m</option><option value="180">3m</option><option value="300">5m</option></select></label>
-            <label class="of-lbl">Gain <input type="range" id="ofContrast" min="0.6" max="4" step="0.2" value="1.6" style="width:54px"></label>
+            <label class="of-lbl">Gain <input type="range" id="ofContrast" min="0.6" max="4" step="0.2" value="1.6" style="width:48px"></label>
+            <label class="of-lbl" title="Show only major liquidity walls (higher = fewer, cleaner)">Walls <input type="range" id="ofWallFilter" min="0.25" max="0.94" step="0.03" value="0.68" style="width:52px"></label>
           </div>
           <div class="of-group">
             <button type="button" class="of-ctrl active" id="ofBubblesBtn">Bubbles</button>
@@ -384,6 +386,7 @@
       this.bucketEl = panel.querySelector('#ofBucket');
       this.barSecEl = panel.querySelector('#ofBarSec');
       this.contrastEl = panel.querySelector('#ofContrast');
+      this.wallFilterEl = panel.querySelector('#ofWallFilter');
       this.tapePanel = panel.querySelector('#ofTapePanel');
       this.tapeList = panel.querySelector('#ofTapeList');
       this.deltaBadge = panel.querySelector('#ofDeltaBadge');
@@ -412,6 +415,10 @@
       });
       this.contrastEl.addEventListener('input', () => {
         this.intensity = Number.parseFloat(this.contrastEl.value) || 1.6;
+        this.render();
+      });
+      this.wallFilterEl.addEventListener('input', () => {
+        this.wallFilter = Number.parseFloat(this.wallFilterEl.value) || 0.68;
         this.render();
       });
 
@@ -965,28 +972,55 @@
       ctx.restore();
     }
 
-    // Flush right-edge ATAS DOM Depth Histogram (pink-red asks & teal-green bids growing LEFT from axis)
+    // Smooth filled Mountain/Peak DOM Profile (EXACT match to user's screenshot!)
     _renderFlushDom(ctx, latestSnap, axX, domW, chartH, lo, hi, pToY) {
-      const rowH = Math.max(2, (this.bucket / Math.max(1e-6, hi - lo)) * chartH);
+      const sorted = [];
       let maxDom = 0;
-      for (const [p, q] of latestSnap.levels) if (p >= lo && p <= hi && q > maxDom) maxDom = q;
-      maxDom = maxDom || 1;
-
-      ctx.font = 'bold 9px ui-monospace, monospace';
       for (const [p, q] of latestSnap.levels) {
         if (p < lo || p > hi) continue;
-        const y = pToY(p + this.bucket);
-        const bw = (q / maxDom) * domW;
-        const isAsk = p >= latestSnap.mid;
-        ctx.fillStyle = isAsk ? '#ff2e63' : '#00c087';
-        ctx.fillRect(axX - bw, y, bw, Math.max(1.5, rowH - 0.5));
-        if (bw >= 34 && rowH >= 10) {
-          ctx.fillStyle = '#ffffff';
-          ctx.textAlign = 'right';
-          ctx.fillText(fmtVol(q), axX - 4, y + Math.min(rowH, 10) - 1);
-        }
+        sorted.push({ p, q, y: pToY(p + this.bucket * 0.5) });
+        if (q > maxDom) maxDom = q;
       }
-      ctx.textAlign = 'left';
+      if (!sorted.length) return;
+      sorted.sort((a, b) => a.y - b.y);
+      maxDom = maxDom || 1;
+
+      const drawSide = (pts, color, glow) => {
+        if (!pts.length) return;
+        ctx.save();
+        ctx.fillStyle = color;
+        ctx.shadowColor = glow;
+        ctx.shadowBlur = 4;
+        ctx.beginPath();
+        ctx.moveTo(axX, pts[0].y);
+        for (const pt of pts) {
+          const bw = (pt.q / maxDom) * (domW - 6);
+          ctx.lineTo(axX - bw, pt.y);
+        }
+        ctx.lineTo(axX, pts[pts.length - 1].y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // Crisp numeric label on prominent peaks only
+        ctx.font = 'bold 8.5px ui-monospace, monospace';
+        ctx.textAlign = 'right';
+        let lastLabelY = -999;
+        for (const pt of pts) {
+          const bw = (pt.q / maxDom) * (domW - 6);
+          if (bw >= 24 && Math.abs(pt.y - lastLabelY) >= 13) {
+            ctx.fillStyle = '#05080f';
+            ctx.fillText(fmtVol(pt.q), axX - 3, pt.y + 3);
+            lastLabelY = pt.y;
+          }
+        }
+        ctx.textAlign = 'left';
+      };
+
+      const asks = sorted.filter((x) => x.p >= latestSnap.mid);
+      const bids = sorted.filter((x) => x.p < latestSnap.mid);
+      drawSide(asks, '#ff1e62', 'rgba(255,30,98,0.45)');
+      drawSide(bids, '#00c896', 'rgba(0,200,150,0.45)');
     }
 
     render() {
@@ -1190,33 +1224,58 @@
       const vals = [];
       for (const s of slice) for (const [p, q] of s.levels) if (p >= lo && p <= hi && q > 0) vals.push(q);
       vals.sort((a, b) => a - b);
-      const cut97 = vals.length ? vals[Math.floor(vals.length * 0.97)] : 1;
-      const refMax = Math.max(0.01, cut97 / Math.max(0.35, this.intensity * 0.6));
+      // Major-wall cutoff: suppress all small/noisy orders cleanly!
+      const minCut = vals.length ? vals[Math.floor(vals.length * Math.min(0.96, this.wallFilter))] : 0;
+      const cut99 = vals.length ? vals[Math.floor(vals.length * 0.99)] : 1;
+      const spanMax = Math.max(0.01, (cut99 - minCut) / Math.max(0.35, this.intensity * 0.7));
 
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, histW, chartH);
       ctx.clip();
 
-      // Luminous liquidity ribbons
+      // Luminous feathered horizontal neon beams (ONLY major liquidity walls!)
+      const drawBeam = (x, y, w, h, norm, isAsk) => {
+        if (this.heatPalette === 'split') {
+          const col = splitBookColor(0.35 + norm * 0.65, isAsk);
+          if (col) { ctx.fillStyle = col; ctx.fillRect(x, y, w, h); }
+          return;
+        }
+        const g = ctx.createLinearGradient(0, y - h * 0.35, 0, y + h * 1.35);
+        if (norm >= 0.72) {
+          // Huge institutional wall: vivid red-orange outer -> hot yellow-white core
+          g.addColorStop(0, 'rgba(255, 30, 0, 0)');
+          g.addColorStop(0.28, 'rgba(255, 42, 0, 0.92)');
+          g.addColorStop(0.5, 'rgba(255, 245, 190, 0.99)');
+          g.addColorStop(0.72, 'rgba(255, 42, 0, 0.92)');
+          g.addColorStop(1, 'rgba(255, 30, 0, 0)');
+        } else if (norm >= 0.38) {
+          // Strong major wall: golden amber outer -> cream-yellow core
+          g.addColorStop(0, 'rgba(234, 150, 12, 0)');
+          g.addColorStop(0.3, 'rgba(234, 179, 8, 0.72)');
+          g.addColorStop(0.5, 'rgba(254, 249, 195, 0.96)');
+          g.addColorStop(0.7, 'rgba(234, 179, 8, 0.72)');
+          g.addColorStop(1, 'rgba(234, 150, 12, 0)');
+        } else {
+          // Medium major wall: electric blue outer -> crisp white-cyan core
+          g.addColorStop(0, 'rgba(0, 118, 255, 0)');
+          g.addColorStop(0.32, 'rgba(0, 136, 255, 0.62)');
+          g.addColorStop(0.5, 'rgba(224, 247, 255, 0.92)');
+          g.addColorStop(0.68, 'rgba(0, 136, 255, 0.62)');
+          g.addColorStop(1, 'rgba(0, 118, 255, 0)');
+        }
+        ctx.fillStyle = g;
+        ctx.fillRect(x, y - h * 0.35, w, h * 1.7);
+      };
+
       for (let i = 0; i < slice.length; i += 1) {
         const s = slice[i];
         const x = i * colW;
         for (const [p, q] of s.levels) {
-          if (p + this.bucket < lo || p > hi) continue;
-          const ratio = q / refMax;
-          const col = this.heatPalette === 'split'
-            ? splitBookColor(ratio, p >= s.mid)
-            : thermalColor(ratio);
-          if (!col) continue;
+          if (p + this.bucket < lo || p > hi || q < minCut) continue;
+          const norm = Math.max(0, Math.min(1, (q - minCut) / spanMax));
           const y = pToY(p + this.bucket);
-          ctx.fillStyle = col;
-          ctx.fillRect(x, y, colW + 0.7, rowH + 0.4);
-          // Crisp luminous core stripe on major walls (Bookmap/ATAS signature!)
-          if (ratio >= 0.72 && rowH >= 4) {
-            ctx.fillStyle = 'rgba(255,255,255,0.22)';
-            ctx.fillRect(x, y + rowH * 0.35, colW + 0.7, Math.max(1, rowH * 0.3));
-          }
+          drawBeam(x, y, colW + 0.8, Math.max(3, rowH), norm, p >= s.mid);
         }
       }
 
