@@ -265,8 +265,16 @@
       if (!container) return;
       const ledRed = container.querySelector('#ecLedRed');
       const ledGreen = container.querySelector('#ecLedGreen');
-      if (ledRed) ledRed.className = 'ec-led red' + (st.mode === 'blink' ? ' on blink' : (st.mode === 'red' ? ' on' : ''));
-      if (ledGreen) ledGreen.className = 'ec-led green' + (st.mode === 'green' ? ' on' : '');
+      const redCls = 'ec-led red' + (st.mode === 'blink' ? ' on blink' : (st.mode === 'red' ? ' on' : ''));
+      const greenCls = 'ec-led green' + (st.mode === 'green' ? ' on' : '');
+      if (ledRed) ledRed.className = redCls;
+      if (ledGreen) ledGreen.className = greenCls;
+      const dRed = document.getElementById('dockEcLedRed');
+      const dGreen = document.getElementById('dockEcLedGreen');
+      if (dRed) dRed.className = `${redCls} sm`;
+      if (dGreen) dGreen.className = `${greenCls} sm`;
+      const dWrap = document.getElementById('dockNewsLeds');
+      if (dWrap && st.title) dWrap.title = st.title;
       const cdBar = container.querySelector('#ecCdBar');
       if (cdBar) {
         cdBar.className = `ec-cdbar ${st.mode === 'blink' ? 'blink' : (st.mode === 'red' ? 'warn' : 'safe')}`;

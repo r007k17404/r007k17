@@ -404,6 +404,38 @@ details.ec-ev>summary:hover {
   padding-right: 6px;
 }
 
+/* Remove left/right panel hide buttons from topbar */
+#toggleLeftRailBtn,
+#toggleRightDrawerBtn {
+  display: none !important;
+}
+
+/* Compact bottom-dock status LEDs (hide middle yellow, mirror 2 news LEDs) */
+.tv-dock-tabs #dataStatus .mt5-led.yellow {
+  display: none !important;
+}
+.tv-dock-tabs #dataStatus .mt5-led,
+.tv-dock-tabs #dataStatus .mt5-led.sm,
+.dock-news-leds .ec-led.sm {
+  width: 13px !important;
+  height: 13px !important;
+  padding: 1.5px !important;
+}
+.tv-dock-tabs #dataStatus .mt5-leds,
+.dock-news-leds {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: middle;
+}
+.dock-led-sep {
+  width: 1px;
+  height: 13px;
+  background: rgba(255, 255, 255, 0.14);
+  margin: 0 5px;
+  flex-shrink: 0;
+}
+
 /* Drawing tool glass effect disabled per user preference */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
