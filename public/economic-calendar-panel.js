@@ -115,6 +115,7 @@
     const nowBst = new Date(Date.now() + 6 * 3600 * 1000);
     let viewYear = nowBst.getUTCFullYear();
     let viewMonth = nowBst.getUTCMonth(); // 0..11
+    let viewScope = 'month'; // 'month' (default) | 'year'
     let selectedDate = null; // 'YYYY-MM-DD' in BST or null for all
 
     function dateKeyOf(ev) {
@@ -273,9 +274,21 @@
       if (!container) return;
       const fmp = data?.providers?.fmp || {};
       const rss = data?.providers?.official_rss || {};
-      const counts = data?.counts || { high: 0, medium: 0, low: 0, total: 0 };
       const allEvents = Array.isArray(data?.events) ? data.events : [];
-      const filtered = allEvents.filter((e) => {
+      const monthPrefix = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}`;
+      const scopedEvents = viewScope === 'month'
+        ? allEvents.filter((e) => {
+            const dk = dateKeyOf(e);
+            return dk ? dk.startsWith(monthPrefix) : false;
+          })
+        : allEvents;
+      const counts = {
+        high: scopedEvents.filter((e) => e.impact === 'High').length,
+        medium: scopedEvents.filter((e) => e.impact === 'Medium').length,
+        low: scopedEvents.filter((e) => e.impact === 'Low').length,
+        total: scopedEvents.length,
+      };
+      const filtered = scopedEvents.filter((e) => {
         if (!activeImpacts.has(e.impact)) return false;
         if (selectedDate && dateKeyOf(e) !== selectedDate) return false;
         return true;
@@ -303,6 +316,10 @@
             <div class="ec-cdbar ${alCls}" id="ecCdBar" title="${esc(al.title)}">
               <span id="ecCdLbl">${esc(al.mode === 'green' ? 'NEXT NEWS' : al.label)}</span>
               <span class="ec-cdbar-val" id="ecCdVal">${esc(al.countdown || '--:--:--')}</span>
+            </div>
+            <div class="ec-filters" role="group" aria-label="View scope" style="margin-bottom:2px">
+              <button type="button" class="ec-chip ${viewScope === 'month' ? 'active' : ''}" data-ec-scope="month" style="flex:1;text-align:center">Monthly (${esc(viewScope === 'month' ? counts.total : allEvents.filter((e) => (dateKeyOf(e) || '').startsWith(monthPrefix)).length)})</button>
+              <button type="button" class="ec-chip ${viewScope === 'year' ? 'active' : ''}" data-ec-scope="year" style="flex:1;text-align:center">Yearly (${esc(allEvents.length)})</button>
             </div>
             <div class="ec-top">
               <div class="ec-filters" role="group" aria-label="Impact filter">
@@ -369,14 +386,23 @@
       if (prevBtn) prevBtn.onclick = () => {
         viewMonth -= 1;
         if (viewMonth < 0) { viewMonth = 11; viewYear -= 1; }
+        selectedDate = null;
         render();
       };
       const nextBtn = container.querySelector('#ecNextMonth');
       if (nextBtn) nextBtn.onclick = () => {
         viewMonth += 1;
         if (viewMonth > 11) { viewMonth = 0; viewYear += 1; }
+        selectedDate = null;
         render();
       };
+      container.querySelectorAll('[data-ec-scope]').forEach((btn) => {
+        btn.onclick = () => {
+          viewScope = btn.dataset.ecScope === 'year' ? 'year' : 'month';
+          selectedDate = null;
+          render();
+        };
+      });
       const clrBtn = container.querySelector('#ecClearDate');
       if (clrBtn) clrBtn.onclick = () => { selectedDate = null; render(); };
       container.querySelectorAll('[data-ec-date]').forEach((btn) => {
