@@ -64,6 +64,11 @@
 
     <div class="tv-topbar-spacer"></div>
 
+    <span class="dock-news-leds topbar-news-leds" id="dockNewsLeds" title="Economic Calendar News Status (Blink 30m before → 10m after High-impact news)">
+      <span class="ec-led red sm" id="dockEcLedRed"><span class="ec-led-core"></span></span>
+      <span class="ec-led green sm on" id="dockEcLedGreen"><span class="ec-led-core"></span></span>
+    </span>
+
     <button type="button" class="tv-tb-btn icon-only" id="toggleLeftRailBtn" title="Hide / Show Left Drawing Panel" aria-label="Toggle Left Panel" hidden>
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
     </button>
@@ -307,11 +312,6 @@
           <button type="button" class="tv-dock-tab" data-dock-tab="pine">Pine Editor</button>
           <span class="tv-bottom-spacer"></span>
           <span class="tv-status-pill" id="dataStatus" role="status" title="Market data feed status">● CONNECTING</span>
-          <span class="dock-led-sep" aria-hidden="true"></span>
-          <span class="dock-news-leds" id="dockNewsLeds" title="Economic Calendar News Status (Red = High-impact imminent, Green = Clear)">
-            <span class="ec-led red sm" id="dockEcLedRed"><span class="ec-led-core"></span></span>
-            <span class="ec-led green sm on" id="dockEcLedGreen"><span class="ec-led-core"></span></span>
-          </span>
           <span class="dock-led-sep" aria-hidden="true"></span>
           <span id="barDepthHint" style="color:var(--tv-muted);font-size:10px;padding:0 6px" class="hide-xs">0 bars</span>
           <button type="button" class="tv-clock" id="tzToggleBtn" title="Toggle UTC / Local timezone">--:--:-- UTC</button>

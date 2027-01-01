@@ -418,9 +418,19 @@ details.ec-ev>summary:hover {
 .tv-dock-tabs #dataStatus .mt5-led.yellow {
   display: none !important;
 }
+.topbar-news-leds {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px;
+}
+.topbar-news-leds .ec-led.sm {
+  width: 17px !important;
+  height: 17px !important;
+  padding: 2px !important;
+}
 .tv-dock-tabs #dataStatus .mt5-led,
-.tv-dock-tabs #dataStatus .mt5-led.sm,
-.dock-news-leds .ec-led.sm {
+.tv-dock-tabs #dataStatus .mt5-led.sm {
   width: 13px !important;
   height: 13px !important;
   padding: 1.5px !important;

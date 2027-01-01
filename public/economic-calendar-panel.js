@@ -215,18 +215,27 @@
       const todayHigh = allEvents.filter((e) => e.impact === 'High' && dateKeyOf(e) === todayKey);
       const nowMs = Date.now();
       // Find nearest upcoming High-impact event within 30 minutes (or any upcoming today)
-      const upcoming = allEvents
-        .filter((e) => e.impact === 'High' && e.time_utc && Date.parse(e.time_utc) > nowMs)
+      // Red light blinks from 30 minutes BEFORE High-impact news until 10 minutes AFTER release
+      const PRE_MS = 30 * 60 * 1000;
+      const POST_MS = 10 * 60 * 1000;
+      const activeOrSoon = allEvents
+        .filter((e) => {
+          if (e.impact !== 'High' || !e.time_utc) return false;
+          const delta = Date.parse(e.time_utc) - nowMs;
+          return delta <= PRE_MS && delta >= -POST_MS;
+        })
         .sort((a, b) => Date.parse(a.time_utc) - Date.parse(b.time_utc));
-      const next = upcoming[0] || null;
-      const msToNext = next ? (Date.parse(next.time_utc) - nowMs) : Infinity;
 
-      if (next && msToNext <= 30 * 60 * 1000) {
+      if (activeOrSoon.length > 0) {
+        const ev = activeOrSoon[0];
+        const delta = Date.parse(ev.time_utc) - nowMs;
+        const isPost = delta < 0;
+        const postEndIso = new Date(Date.parse(ev.time_utc) + POST_MS).toISOString();
         return {
           mode: 'blink',
-          label: `${next.currency} NEWS SOON`,
-          countdown: formatCountdown(next.time_utc),
-          title: `${next.currency} · ${next.event} (${next.time_bst})`
+          label: isPost ? `${ev.currency} NEWS LIVE` : `${ev.currency} NEWS SOON`,
+          countdown: isPost ? formatCountdown(postEndIso) : formatCountdown(ev.time_utc),
+          title: `${ev.currency} · ${ev.event} (${ev.time_bst})${isPost ? ' — clearing 10m post-news' : ' — starts within 30m'}`
         };
       }
       if (todayHigh.length > 0) {
@@ -262,19 +271,20 @@
     function updateCountdownEl() {
       const st = computeAlertState();
       updateRailDot(st);
-      if (!container) return;
-      const ledRed = container.querySelector('#ecLedRed');
-      const ledGreen = container.querySelector('#ecLedGreen');
       const redCls = 'ec-led red' + (st.mode === 'blink' ? ' on blink' : (st.mode === 'red' ? ' on' : ''));
       const greenCls = 'ec-led green' + (st.mode === 'green' ? ' on' : '');
-      if (ledRed) ledRed.className = redCls;
-      if (ledGreen) ledGreen.className = greenCls;
+      // Always update topbar news LEDs even when calendar drawer is closed
       const dRed = document.getElementById('dockEcLedRed');
       const dGreen = document.getElementById('dockEcLedGreen');
       if (dRed) dRed.className = `${redCls} sm`;
       if (dGreen) dGreen.className = `${greenCls} sm`;
       const dWrap = document.getElementById('dockNewsLeds');
       if (dWrap && st.title) dWrap.title = st.title;
+      if (!container) return;
+      const ledRed = container.querySelector('#ecLedRed');
+      const ledGreen = container.querySelector('#ecLedGreen');
+      if (ledRed) ledRed.className = redCls;
+      if (ledGreen) ledGreen.className = greenCls;
       const cdBar = container.querySelector('#ecCdBar');
       if (cdBar) {
         cdBar.className = `ec-cdbar ${st.mode === 'blink' ? 'blink' : (st.mode === 'red' ? 'warn' : 'safe')}`;
