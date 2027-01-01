@@ -6,8 +6,11 @@ const FF_MIRROR_ENABLED = false;
 const OFFICIAL_RSS_FEEDS = Object.freeze([
   { name: 'Fed Press Releases', currency: 'USD', url: 'https://www.federalreserve.gov/feeds/press_all.xml' },
   { name: 'Fed Monetary (FOMC)', currency: 'USD', url: 'https://www.federalreserve.gov/feeds/press_monetary.xml' },
+  { name: 'European Central Bank (ECB)', currency: 'EUR', url: 'https://www.ecb.europa.eu/rss/press.html' },
   { name: 'Bank of England News', currency: 'GBP', url: 'https://www.bankofengland.co.uk/rss/news' },
   { name: "Bank of Japan What's New", currency: 'JPY', url: 'https://www.boj.or.jp/en/rss/whatsnew.xml' },
+  { name: 'Swiss National Bank (SNB)', currency: 'CHF', url: 'https://www.snb.ch/public/en/rss/pressrel' },
+  { name: 'Bank of Canada (BoC)', currency: 'CAD', url: 'https://www.bankofcanada.ca/content_type/press-releases/feed/' },
 ]);
 
 const CURRENCY_PAIRS_MAP = Object.freeze({
