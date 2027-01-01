@@ -25,7 +25,7 @@ const SOURCE_REGISTRY = Object.freeze([
     market: 'BTC',
     label: 'BTC Bybit Linear Direct',
     type: 'DIRECT',
-    maxDepth: 500,
+    maxDepth: 200,
     status: 'SUPPORTED',
   },
   {

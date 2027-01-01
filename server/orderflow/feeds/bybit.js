@@ -7,10 +7,10 @@ export const BYBIT_FEED_DEFS = Object.freeze({
     isProxy: false,
     mode: 'bybit',
     symbol: 'BTCUSDT',
-    depth: 500,
+    depth: 200,
     wsUrl: 'wss://stream.bybit.com/v5/public/linear',
     bucketSize: 10,
-    maxLevels: 1000,
+    maxLevels: 500,
   },
 });
 

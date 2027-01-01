@@ -79,7 +79,7 @@
       defaultBucket: 10,
       defaultBarSec: 30,
       digits: 2,
-      note: 'Direct Bybit Linear v5 L2 (500 lv) + publicTrade.',
+      note: 'Direct Bybit Linear v5 L2 (200 lv) + publicTrade.',
     },
     okx_swap: {
       id: 'okx_swap',
@@ -691,7 +691,7 @@
       const ws = new WebSocket(cfg.wsUrl);
       this.wsDepth = ws;
       ws.onopen = () => {
-        ws.send(JSON.stringify({ op: 'subscribe', args: [`orderbook.500.${cfg.symbol}`, `publicTrade.${cfg.symbol}`] }));
+        ws.send(JSON.stringify({ op: 'subscribe', args: [`orderbook.200.${cfg.symbol}`, `publicTrade.${cfg.symbol}`] }));
         this.status = 'LIVE';
         this.error = null;
         this._updateStatus();
