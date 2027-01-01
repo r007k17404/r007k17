@@ -111,25 +111,24 @@
     },
   };
 
-  // High-contrast Bookmap/ATAS Thermal palette with power-curve wall separation
+  // Exact ATAS / Bookmap / Quantower heatmap palette (matched from video frames):
+  // invisible noise -> muted slate-teal bands -> orange/amber -> neon crimson -> blinding white wall
   function thermalColor(ratio) {
-    const raw = Math.max(0, Math.min(1, ratio));
-    if (raw < 0.12) return null;
-    const t = Math.pow(raw, 1.25); // suppress noise, ignite real walls
-    if (t < 0.28) {
-      const k = (t - 0.12) / 0.16;
-      return `rgba(${Math.round(6 + 10 * k)}, ${Math.round(28 + 68 * k)}, ${Math.round(78 + 128 * k)}, ${0.22 + 0.36 * k})`;
+    const r = Math.max(0, Math.min(1, ratio));
+    if (r < 0.22) return null; // keep dark void crisp & haze-free
+    if (r < 0.50) {
+      const k = (r - 0.22) / 0.28;
+      return `rgba(${Math.round(24 + 28 * k)}, ${Math.round(62 + 52 * k)}, ${Math.round(74 + 58 * k)}, ${0.42 + 0.34 * k})`;
     }
-    if (t < 0.52) {
-      const k = (t - 0.28) / 0.24;
-      return `rgba(${Math.round(16 + 145 * k)}, ${Math.round(96 + 148 * k)}, ${Math.round(206 + 38 * k)}, ${0.58 + 0.30 * k})`;
+    if (r < 0.72) {
+      const k = (r - 0.50) / 0.22;
+      return `rgba(${Math.round(190 + 65 * k)}, ${Math.round(80 + 85 * k)}, ${Math.round(26 + 10 * k)}, ${0.84 + 0.12 * k})`;
     }
-    if (t < 0.76) {
-      const k = (t - 0.52) / 0.24;
-      return `rgba(${Math.round(161 + 94 * k)}, ${Math.round(244 - 54 * k)}, ${Math.round(244 - 224 * k)}, ${0.88 + 0.08 * k})`;
+    if (r < 0.89) {
+      const k = (r - 0.72) / 0.17;
+      return `rgba(255, ${Math.round(48 - 18 * k)}, ${Math.round(76 + 10 * k)}, 0.96)`;
     }
-    const k = (t - 0.76) / 0.24;
-    return `rgba(255, ${Math.round(190 - 150 * k)}, ${Math.round(20 + 48 * k)}, 0.99)`;
+    return 'rgba(255, 255, 255, 0.98)'; // extreme institutional wall
   }
 
   // Split Book palette (Screenshot 3): Ask = dark red -> orange -> bright amber; Bid = dark blue -> teal -> bright green
@@ -919,53 +918,51 @@
       this.render();
     }
 
-    // Draws a 3D shaded two-tone Buy(Green)/Sell(Red) pie bubble (EXACT Bookmap/ATAS look!)
+    // Draws an authentic 3D glossy Bookmap/ATAS trade sphere (matched from v1/v2/v3 video frames)
     _drawPieBubble(ctx, x, y, r, buyQty, sellQty) {
       const total = buyQty + sellQty;
       if (total <= 0) return;
-      const buyRatio = buyQty / total;
-      const start = -Math.PI / 2;
-      const splitAngle = start + Math.PI * 2 * buyRatio;
+      const isBuy = buyQty >= sellQty;
 
-      // Green (buy aggressor) arc
-      if (buyQty > 0) {
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.arc(x, y, r, start, splitAngle);
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(0, 200, 145, 0.85)';
-        ctx.fill();
+      ctx.save();
+      // Subtle ambient drop shadow for 3D lift off the heatmap
+      ctx.shadowColor = isBuy ? 'rgba(0, 220, 145, 0.35)' : 'rgba(255, 38, 85, 0.35)';
+      ctx.shadowBlur = Math.min(12, r * 0.65);
+
+      const grad = ctx.createRadialGradient(x - r * 0.34, y - r * 0.34, r * 0.08, x, y, r);
+      if (isBuy) {
+        grad.addColorStop(0, '#9bfad6');
+        grad.addColorStop(0.28, '#19d999');
+        grad.addColorStop(0.72, '#06855b');
+        grad.addColorStop(1, '#023c2a');
+      } else {
+        grad.addColorStop(0, '#ff9cb5');
+        grad.addColorStop(0.28, '#ff2c60');
+        grad.addColorStop(0.72, '#a31036');
+        grad.addColorStop(1, '#470618');
       }
-      // Red (sell aggressor) arc
-      if (sellQty > 0) {
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.arc(x, y, r, splitAngle, start + Math.PI * 2);
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(255, 59, 105, 0.88)';
-        ctx.fill();
-      }
-      // Subtle 3D glossy highlight sphere sheen
-      const grad = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
-      grad.addColorStop(0, 'rgba(255,255,255,0.42)');
-      grad.addColorStop(0.55, 'rgba(255,255,255,0.0)');
-      grad.addColorStop(1, 'rgba(0,0,0,0.42)');
+
+      ctx.globalAlpha = 0.88;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fillStyle = grad;
       ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
 
-      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      // Crisp thin rim
+      ctx.strokeStyle = isBuy ? 'rgba(130,255,210,0.42)' : 'rgba(255,130,165,0.42)';
       ctx.lineWidth = 0.8;
       ctx.stroke();
 
-      if (r >= 10.5) {
-        ctx.fillStyle = '#ffffff';
+      if (r >= 11.5) {
+        ctx.fillStyle = 'rgba(255,255,255,0.92)';
         ctx.font = 'bold 8.5px ui-monospace, monospace';
         ctx.textAlign = 'center';
         ctx.fillText(fmtVol(total), x, y + 3);
         ctx.textAlign = 'left';
       }
+      ctx.restore();
     }
 
     // Flush right-edge ATAS DOM Depth Histogram (pink-red asks & teal-green bids growing LEFT from axis)
@@ -1040,11 +1037,22 @@
         this._renderHeatmap(ctx, histW, chartH, lo, hi, pToY);
         // Gold vertical "NOW" divider line (exact Bookmap/ATAS signature!)
         ctx.strokeStyle = '#e5c158';
-        ctx.lineWidth = 1.2;
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.moveTo(histW, 0);
         ctx.lineTo(histW, chartH);
         ctx.stroke();
+        // Dashed Bid/Ask projection from NOW line straight to price axis (v1/v2/v3!)
+        if (latestSnap) {
+          ctx.save();
+          ctx.setLineDash([3, 3]);
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = 'rgba(0,229,163,0.65)';
+          ctx.beginPath(); ctx.moveTo(histW, pToY(latestSnap.bid)); ctx.lineTo(axX, pToY(latestSnap.bid)); ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,46,99,0.65)';
+          ctx.beginPath(); ctx.moveTo(histW, pToY(latestSnap.ask)); ctx.lineTo(axX, pToY(latestSnap.ask)); ctx.stroke();
+          ctx.restore();
+        }
       } else {
         this._renderFootprint(ctx, histW, chartH, lo, hi, pToY);
       }
@@ -1054,12 +1062,12 @@
         this._renderFlushDom(ctx, latestSnap, axX, domW, chartH, lo, hi, pToY);
       }
 
-      // Compact bottom Volume Bars (green buy / red sell)
+      // Compact bottom Volume Bars with crisp white labels on tall spikes (v1/v2/v3!)
       if (this.showVolume && this.bubbles.length) {
         const vTop = chartH;
-        ctx.fillStyle = '#070a11';
+        ctx.fillStyle = '#070a0f';
         ctx.fillRect(0, vTop, axX, volH);
-        ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
         ctx.beginPath(); ctx.moveTo(0, vTop); ctx.lineTo(axX, vTop); ctx.stroke();
 
         const visB = this.bubbles.slice(-Math.min(90, Math.max(20, Math.floor(histW / 7))));
@@ -1067,12 +1075,40 @@
         for (const b of visB) maxV = Math.max(maxV, b.buyQty + b.sellQty);
         maxV = maxV || 1;
         const bw = histW / Math.max(1, visB.length);
+        ctx.font = 'bold 8.5px ui-monospace, monospace';
+        ctx.textAlign = 'center';
         visB.forEach((b, i) => {
           const total = b.buyQty + b.sellQty;
-          const h = Math.max(1.5, (total / maxV) * (volH - 12));
-          ctx.fillStyle = b.buyQty >= b.sellQty ? 'rgba(0,192,135,0.75)' : 'rgba(255,59,105,0.75)';
-          ctx.fillRect(i * bw + 1, vTop + volH - h - 2, Math.max(1.5, bw - 2), h);
+          const h = Math.max(1.5, (total / maxV) * (volH - 16));
+          const x = i * bw + 1;
+          ctx.fillStyle = b.buyQty >= b.sellQty ? 'rgba(0,192,135,0.88)' : 'rgba(255,38,85,0.88)';
+          ctx.fillRect(x, vTop + volH - h - 2, Math.max(1.5, bw - 2), h);
+          if (h > (volH - 16) * 0.55 && bw >= 6) {
+            ctx.fillStyle = 'rgba(255,255,255,0.85)';
+            ctx.fillText(fmtVol(total), x + bw * 0.5, vTop + volH - h - 5);
+          }
         });
+        ctx.textAlign = 'left';
+      }
+
+      // Bottom time axis labels (HH:MM:SS)
+      const timeY = this.height - 6;
+      ctx.fillStyle = '#070a0f';
+      ctx.fillRect(0, this.height - 20, axX, 20);
+      ctx.fillStyle = '#6f778c';
+      ctx.font = '9.5px ui-monospace, monospace';
+      if (this.snapshots.length >= 2) {
+        const endI = this.replayIndex >= 0 ? Math.min(this.snapshots.length, this.replayIndex + 1) : Math.max(1, this.snapshots.length - this.panCols);
+        const startI = Math.max(0, endI - this.zoomCols);
+        const s0 = this.snapshots[startI];
+        const s1 = this.snapshots[Math.max(startI, endI - 1)];
+        const ticks = Math.max(3, Math.min(7, Math.floor(histW / 130)));
+        for (let i = 0; i <= ticks; i += 1) {
+          const r = i / ticks;
+          const ts = s0.t + r * (s1.t - s0.t);
+          const lbl = new Date(ts).toISOString().slice(11, 19);
+          ctx.fillText(lbl, Math.min(histW - 52, Math.max(4, r * histW - 22)), timeY);
+        }
       }
 
       // Price Axis
@@ -1115,6 +1151,23 @@
         ctx.fillStyle = '#fff';
         ctx.font = '10px ui-monospace, monospace';
         ctx.fillText(hp.toFixed(cfg.digits), axX + 5, this.hover.y + 3);
+
+        // ATAS/Bookmap floating crosshair tooltip (Price · Time · DOM qty)
+        const bp = Math.floor(hp / this.bucket) * this.bucket;
+        const domQty = latestSnap?.levels?.get(bp) || 0;
+        const tx = Math.min(axX - 118, this.hover.x + 12);
+        const ty = Math.max(8, this.hover.y - 44);
+        ctx.fillStyle = 'rgba(13,17,24,0.92)';
+        ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+        ctx.lineWidth = 1;
+        ctx.fillRect(tx, ty, 108, 36);
+        ctx.strokeRect(tx, ty, 108, 36);
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 10px ui-monospace, monospace';
+        ctx.fillText(hp.toFixed(cfg.digits), tx + 6, ty + 14);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '9.5px ui-monospace, monospace';
+        ctx.fillText(`DOM: ${fmtVol(domQty)}`, tx + 6, ty + 29);
         ctx.restore();
       }
     }
